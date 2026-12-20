@@ -54,6 +54,8 @@ env/
 dbt/housing_dbt/target/
 dbt/housing_dbt/dbt_packages/
 dbt/housing_dbt/logs/
+*.duckdb
+*.duckdb.wal
 
 # Airflow
 airflow/logs/
