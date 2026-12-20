@@ -1,0 +1,537 @@
+{
+  "trained_at": "2026-12-20 17:24 UTC",
+  "train_homes": 1185139,
+  "calibration_homes": 148010,
+  "test_homes": 147943,
+  "range_margin": 0.005412502575406337,
+  "results": {
+    "overall": {
+      "homes": 147943,
+      "median_error": 0.1442820082101146,
+      "baseline_median_error": 0.17932639072020928,
+      "within_10pct": 0.36969643714133144,
+      "within_20pct": 0.628262236131483,
+      "range_coverage": 0.7997742373752054,
+      "median_range_width": 0.6235441406325332
+    },
+    "by_price": {
+      "Under $100k": {
+        "homes": 7740,
+        "median_error": 0.5978736862679169,
+        "baseline_median_error": 0.6984435296392231,
+        "within_10pct": 0.1165374677002584,
+        "within_20pct": 0.22299741602067183,
+        "range_coverage": 0.6011627906976744,
+        "median_range_width": 0.9670584835281032
+      },
+      "$100k-$250k": {
+        "homes": 34003,
+        "median_error": 0.1742349825762739,
+        "baseline_median_error": 0.19527841341821728,
+        "within_10pct": 0.3130312031291357,
+        "within_20pct": 0.5536864394318148,
+        "range_coverage": 0.814486957033203,
+        "median_range_width": 0.7279297640951102
+      },
+      "$250k-$500k": {
+        "homes": 58119,
+        "median_error": 0.11748542653526495,
+        "baseline_median_error": 0.15410284670824903,
+        "within_10pct": 0.4381527555532614,
+        "within_20pct": 0.7230681876838899,
+        "range_coverage": 0.8350625440905728,
+        "median_range_width": 0.53885412640031
+      },
+      "$500k-$1M": {
+        "homes": 34489,
+        "median_error": 0.126455941196443,
+        "baseline_median_error": 0.1629917832545391,
+        "within_10pct": 0.4108556351300415,
+        "within_20pct": 0.6888573168256545,
+        "range_coverage": 0.7981965264287164,
+        "median_range_width": 0.5516766491215105
+      },
+      "Over $1M": {
+        "homes": 13592,
+        "median_error": 0.20614527082543554,
+        "baseline_median_error": 0.2369513964131017,
+        "within_10pct": 0.2584608593290171,
+        "within_20pct": 0.4864626250735727,
+        "range_coverage": 0.7291789287816363,
+        "median_range_width": 0.7640381255851285
+      }
+    },
+    "by_zip_data": {
+      "Under 10 homes": {
+        "homes": 6095,
+        "median_error": 0.270915583312745,
+        "baseline_median_error": 0.3056218642204859,
+        "within_10pct": 0.21525840853158326,
+        "within_20pct": 0.3955701394585726,
+        "range_coverage": 0.7156685808039377,
+        "median_range_width": 0.8702827663949227
+      },
+      "10-49 homes": {
+        "homes": 23521,
+        "median_error": 0.18590998874753917,
+        "baseline_median_error": 0.21529120882543207,
+        "within_10pct": 0.2957782407210578,
+        "within_20pct": 0.5286339866502274,
+        "range_coverage": 0.7815143913949237,
+        "median_range_width": 0.7566357816929435
+      },
+      "50+ homes": {
+        "homes": 118327,
+        "median_error": 0.1342270674072632,
+        "baseline_median_error": 0.1693723595638008,
+        "within_10pct": 0.39234494240536816,
+        "within_20pct": 0.6600522281474219,
+        "range_coverage": 0.8077361886974233,
+        "median_range_width": 0.5861343395387372
+      }
+    },
+    "by_state": {
+      "Alabama": {
+        "homes": 2013,
+        "median_error": 0.16945402166410273,
+        "baseline_median_error": 0.18420110301222192,
+        "within_10pct": 0.3253849975161451,
+        "within_20pct": 0.5673124689518132,
+        "range_coverage": 0.821659215101838,
+        "median_range_width": 0.7963403783122192
+      },
+      "Arizona": {
+        "homes": 4893,
+        "median_error": 0.11256775966094079,
+        "baseline_median_error": 0.1453850489472791,
+        "within_10pct": 0.45432250153280196,
+        "within_20pct": 0.7287962395258533,
+        "range_coverage": 0.8015532393214797,
+        "median_range_width": 0.4560261565406845
+      },
+      "Arkansas": {
+        "homes": 1180,
+        "median_error": 0.17396260147228249,
+        "baseline_median_error": 0.18291401318008405,
+        "within_10pct": 0.3101694915254237,
+        "within_20pct": 0.561864406779661,
+        "range_coverage": 0.8067796610169492,
+        "median_range_width": 0.7533529340683982
+      },
+      "California": {
+        "homes": 17262,
+        "median_error": 0.11064691812418703,
+        "baseline_median_error": 0.1581750035648568,
+        "within_10pct": 0.4625767581971962,
+        "within_20pct": 0.7264511644073688,
+        "range_coverage": 0.7978218051210751,
+        "median_range_width": 0.4571956450690069
+      },
+      "Colorado": {
+        "homes": 2385,
+        "median_error": 0.12611938203055373,
+        "baseline_median_error": 0.19424134850748875,
+        "within_10pct": 0.4050314465408805,
+        "within_20pct": 0.6792452830188679,
+        "range_coverage": 0.8041928721174004,
+        "median_range_width": 0.5664615749559424
+      },
+      "Connecticut": {
+        "homes": 1123,
+        "median_error": 0.16603480292117134,
+        "baseline_median_error": 0.19421139421598477,
+        "within_10pct": 0.32146037399821903,
+        "within_20pct": 0.585040071237756,
+        "range_coverage": 0.7960819234194123,
+        "median_range_width": 0.6438914107108746
+      },
+      "Delaware": {
+        "homes": 699,
+        "median_error": 0.17327124260363913,
+        "baseline_median_error": 0.1930477781378196,
+        "within_10pct": 0.28469241773962806,
+        "within_20pct": 0.5765379113018598,
+        "range_coverage": 0.7610872675250357,
+        "median_range_width": 0.6263992606516515
+      },
+      "District of Columbia": {
+        "homes": 551,
+        "median_error": 0.1370402225485461,
+        "baseline_median_error": 0.16301150266814002,
+        "within_10pct": 0.38656987295825773,
+        "within_20pct": 0.6950998185117967,
+        "range_coverage": 0.7858439201451906,
+        "median_range_width": 0.5407915868725167
+      },
+      "Florida": {
+        "homes": 16713,
+        "median_error": 0.15771916171354938,
+        "baseline_median_error": 0.1924035918312199,
+        "within_10pct": 0.340692873810806,
+        "within_20pct": 0.5907975827200382,
+        "range_coverage": 0.7974032190510381,
+        "median_range_width": 0.688389855829709
+      },
+      "Georgia": {
+        "homes": 4955,
+        "median_error": 0.14202098816654285,
+        "baseline_median_error": 0.16255795683501095,
+        "within_10pct": 0.37114026236125125,
+        "within_20pct": 0.6399596367305752,
+        "range_coverage": 0.7973763874873865,
+        "median_range_width": 0.5833873168569254
+      },
+      "Hawaii": {
+        "homes": 469,
+        "median_error": 0.20725425640425255,
+        "baseline_median_error": 0.23517972284088673,
+        "within_10pct": 0.2921108742004264,
+        "within_20pct": 0.47547974413646055,
+        "range_coverage": 0.7761194029850746,
+        "median_range_width": 0.8387529663964669
+      },
+      "Idaho": {
+        "homes": 1149,
+        "median_error": 0.11943780124886749,
+        "baseline_median_error": 0.14984790673249204,
+        "within_10pct": 0.4316797214969539,
+        "within_20pct": 0.6979982593559617,
+        "range_coverage": 0.8416013925152306,
+        "median_range_width": 0.5277267244947971
+      },
+      "Illinois": {
+        "homes": 5721,
+        "median_error": 0.15679901134088692,
+        "baseline_median_error": 0.19090899287374907,
+        "within_10pct": 0.3380527879741304,
+        "within_20pct": 0.600419507079182,
+        "range_coverage": 0.8073763328089495,
+        "median_range_width": 0.6657474294483192
+      },
+      "Indiana": {
+        "homes": 1264,
+        "median_error": 0.18104685600273634,
+        "baseline_median_error": 0.21891807973650879,
+        "within_10pct": 0.2903481012658228,
+        "within_20pct": 0.5324367088607594,
+        "range_coverage": 0.8022151898734177,
+        "median_range_width": 0.7723931024646786
+      },
+      "Iowa": {
+        "homes": 1736,
+        "median_error": 0.1809351249948683,
+        "baseline_median_error": 0.21665800985173084,
+        "within_10pct": 0.3076036866359447,
+        "within_20pct": 0.5426267281105991,
+        "range_coverage": 0.8070276497695853,
+        "median_range_width": 0.7813842007827091
+      },
+      "Kansas": {
+        "homes": 1090,
+        "median_error": 0.1851052749815661,
+        "baseline_median_error": 0.2121798910378802,
+        "within_10pct": 0.2761467889908257,
+        "within_20pct": 0.5376146788990825,
+        "range_coverage": 0.8091743119266055,
+        "median_range_width": 0.7748399659552189
+      },
+      "Kentucky": {
+        "homes": 1678,
+        "median_error": 0.16715382084812114,
+        "baseline_median_error": 0.20030677300970695,
+        "within_10pct": 0.31525625744934443,
+        "within_20pct": 0.5846245530393326,
+        "range_coverage": 0.8134684147794994,
+        "median_range_width": 0.749709553271785
+      },
+      "Louisiana": {
+        "homes": 1674,
+        "median_error": 0.17526580525484842,
+        "baseline_median_error": 0.18419489619582446,
+        "within_10pct": 0.32198327359617684,
+        "within_20pct": 0.5525686977299881,
+        "range_coverage": 0.8046594982078853,
+        "median_range_width": 0.7637932068938269
+      },
+      "Maine": {
+        "homes": 232,
+        "median_error": 0.286036848290647,
+        "baseline_median_error": 0.29735521065936504,
+        "within_10pct": 0.1853448275862069,
+        "within_20pct": 0.38362068965517243,
+        "range_coverage": 0.6853448275862069,
+        "median_range_width": 0.9049325593973465
+      },
+      "Maryland": {
+        "homes": 3615,
+        "median_error": 0.13370954654842926,
+        "baseline_median_error": 0.17561757615116158,
+        "within_10pct": 0.3952973720608575,
+        "within_20pct": 0.668326417704011,
+        "range_coverage": 0.8022130013831259,
+        "median_range_width": 0.5720291317139279
+      },
+      "Massachusetts": {
+        "homes": 3455,
+        "median_error": 0.1282114712624578,
+        "baseline_median_error": 0.1741503497283614,
+        "within_10pct": 0.4049204052098408,
+        "within_20pct": 0.6772793053545586,
+        "range_coverage": 0.802315484804631,
+        "median_range_width": 0.5514210931828334
+      },
+      "Michigan": {
+        "homes": 2351,
+        "median_error": 0.2045069897982048,
+        "baseline_median_error": 0.23716364494128928,
+        "within_10pct": 0.25861335601871543,
+        "within_20pct": 0.48915355168013613,
+        "range_coverage": 0.7817949808592088,
+        "median_range_width": 0.8408554837978539
+      },
+      "Minnesota": {
+        "homes": 3174,
+        "median_error": 0.14638234310942516,
+        "baseline_median_error": 0.18337958223908307,
+        "within_10pct": 0.36326402016383114,
+        "within_20pct": 0.6332703213610587,
+        "range_coverage": 0.7958412098298677,
+        "median_range_width": 0.6030701381561476
+      },
+      "Mississippi": {
+        "homes": 870,
+        "median_error": 0.17110177441306862,
+        "baseline_median_error": 0.19111272490133124,
+        "within_10pct": 0.32413793103448274,
+        "within_20pct": 0.5551724137931034,
+        "range_coverage": 0.8229885057471265,
+        "median_range_width": 0.7691814183136454
+      },
+      "Missouri": {
+        "homes": 3070,
+        "median_error": 0.17656377340411988,
+        "baseline_median_error": 0.2096828036360474,
+        "within_10pct": 0.31009771986970686,
+        "within_20pct": 0.5433224755700325,
+        "range_coverage": 0.8140065146579805,
+        "median_range_width": 0.7654873876870569
+      },
+      "Montana": {
+        "homes": 557,
+        "median_error": 0.2423411732239773,
+        "baseline_median_error": 0.27997542682444165,
+        "within_10pct": 0.24775583482944344,
+        "within_20pct": 0.44165170556552963,
+        "range_coverage": 0.7504488330341114,
+        "median_range_width": 0.7950064335723872
+      },
+      "Nebraska": {
+        "homes": 469,
+        "median_error": 0.174111561883453,
+        "baseline_median_error": 0.19284491896359324,
+        "within_10pct": 0.29637526652452023,
+        "within_20pct": 0.5756929637526652,
+        "range_coverage": 0.7953091684434968,
+        "median_range_width": 0.6943065815277147
+      },
+      "Nevada": {
+        "homes": 996,
+        "median_error": 0.11396137634911174,
+        "baseline_median_error": 0.1483465976805905,
+        "within_10pct": 0.45481927710843373,
+        "within_20pct": 0.7168674698795181,
+        "range_coverage": 0.7981927710843374,
+        "median_range_width": 0.4540722034414755
+      },
+      "New Hampshire": {
+        "homes": 241,
+        "median_error": 0.19264237246252847,
+        "baseline_median_error": 0.23268160859797837,
+        "within_10pct": 0.3112033195020747,
+        "within_20pct": 0.5103734439834025,
+        "range_coverage": 0.7468879668049793,
+        "median_range_width": 0.6869236916258464
+      },
+      "New Jersey": {
+        "homes": 2245,
+        "median_error": 0.15258064867232246,
+        "baseline_median_error": 0.17062809190781514,
+        "within_10pct": 0.35144766146993317,
+        "within_20pct": 0.6102449888641426,
+        "range_coverage": 0.7884187082405345,
+        "median_range_width": 0.599899344245126
+      },
+      "New Mexico": {
+        "homes": 1162,
+        "median_error": 0.1473451443128952,
+        "baseline_median_error": 0.1605794412703257,
+        "within_10pct": 0.36058519793459554,
+        "within_20pct": 0.6325301204819277,
+        "range_coverage": 0.7900172117039587,
+        "median_range_width": 0.5879125369513101
+      },
+      "New York": {
+        "homes": 6245,
+        "median_error": 0.18213355250979468,
+        "baseline_median_error": 0.22573830037050435,
+        "within_10pct": 0.29959967974379503,
+        "within_20pct": 0.5364291433146517,
+        "range_coverage": 0.7969575660528423,
+        "median_range_width": 0.783918907520608
+      },
+      "North Carolina": {
+        "homes": 4106,
+        "median_error": 0.14310839079369364,
+        "baseline_median_error": 0.17133207169055853,
+        "within_10pct": 0.3650754992693619,
+        "within_20pct": 0.6380905991232343,
+        "range_coverage": 0.8107647345348271,
+        "median_range_width": 0.6325603067471897
+      },
+      "North Dakota": {
+        "homes": 259,
+        "median_error": 0.207797268616023,
+        "baseline_median_error": 0.22991927109950117,
+        "within_10pct": 0.25096525096525096,
+        "within_20pct": 0.4864864864864865,
+        "range_coverage": 0.7683397683397684,
+        "median_range_width": 0.779273212998691
+      },
+      "Ohio": {
+        "homes": 4285,
+        "median_error": 0.1777525998159628,
+        "baseline_median_error": 0.2189095150157201,
+        "within_10pct": 0.299416569428238,
+        "within_20pct": 0.5474912485414236,
+        "range_coverage": 0.8088681446907818,
+        "median_range_width": 0.7684788391855032
+      },
+      "Oklahoma": {
+        "homes": 2622,
+        "median_error": 0.14878944402014738,
+        "baseline_median_error": 0.17440615164471662,
+        "within_10pct": 0.35812356979405036,
+        "within_20pct": 0.6159420289855072,
+        "range_coverage": 0.8009153318077803,
+        "median_range_width": 0.6732019298460455
+      },
+      "Oregon": {
+        "homes": 2386,
+        "median_error": 0.12684099643098895,
+        "baseline_median_error": 0.1697827791226108,
+        "within_10pct": 0.4069572506286672,
+        "within_20pct": 0.6756077116512993,
+        "range_coverage": 0.7950544844928751,
+        "median_range_width": 0.49474519022026847
+      },
+      "Pennsylvania": {
+        "homes": 5440,
+        "median_error": 0.17248661916019747,
+        "baseline_median_error": 0.21214844372429753,
+        "within_10pct": 0.3025735294117647,
+        "within_20pct": 0.5626838235294118,
+        "range_coverage": 0.8016544117647059,
+        "median_range_width": 0.7252990508450212
+      },
+      "Puerto Rico": {
+        "homes": 236,
+        "median_error": 0.3412865180896562,
+        "baseline_median_error": 0.3915205716768387,
+        "within_10pct": 0.13559322033898305,
+        "within_20pct": 0.2627118644067797,
+        "range_coverage": 0.7372881355932204,
+        "median_range_width": 1.0770726184763006
+      },
+      "Rhode Island": {
+        "homes": 742,
+        "median_error": 0.14638747137587232,
+        "baseline_median_error": 0.2147277345696731,
+        "within_10pct": 0.36522911051212936,
+        "within_20pct": 0.6415094339622641,
+        "range_coverage": 0.7816711590296496,
+        "median_range_width": 0.6290413955875452
+      },
+      "South Carolina": {
+        "homes": 2107,
+        "median_error": 0.1480381212868378,
+        "baseline_median_error": 0.16805374357880332,
+        "within_10pct": 0.3640246796392976,
+        "within_20pct": 0.6184148077835786,
+        "range_coverage": 0.7935453251067869,
+        "median_range_width": 0.6391665419729231
+      },
+      "South Dakota": {
+        "homes": 218,
+        "median_error": 0.19680047844961468,
+        "baseline_median_error": 0.23985091921124607,
+        "within_10pct": 0.2981651376146789,
+        "within_20pct": 0.5091743119266054,
+        "range_coverage": 0.7155963302752294,
+        "median_range_width": 0.6454359281487498
+      },
+      "Tennessee": {
+        "homes": 1940,
+        "median_error": 0.1675304606621274,
+        "baseline_median_error": 0.18920297654128643,
+        "within_10pct": 0.3268041237113402,
+        "within_20pct": 0.5762886597938144,
+        "range_coverage": 0.8015463917525774,
+        "median_range_width": 0.715131589876565
+      },
+      "Texas": {
+        "homes": 14436,
+        "median_error": 0.12779836492583613,
+        "baseline_median_error": 0.15172556738730364,
+        "within_10pct": 0.4093931837073982,
+        "within_20pct": 0.6796203934607925,
+        "range_coverage": 0.8053477417567193,
+        "median_range_width": 0.5216920426827819
+      },
+      "Utah": {
+        "homes": 1076,
+        "median_error": 0.11144750014102367,
+        "baseline_median_error": 0.1631447371513049,
+        "within_10pct": 0.4628252788104089,
+        "within_20pct": 0.724907063197026,
+        "range_coverage": 0.8029739776951673,
+        "median_range_width": 0.4823283296209019
+      },
+      "Virginia": {
+        "homes": 5051,
+        "median_error": 0.12301075142927442,
+        "baseline_median_error": 0.15821050185084495,
+        "within_10pct": 0.42189665412789545,
+        "within_20pct": 0.6933280538507226,
+        "range_coverage": 0.803801227479707,
+        "median_range_width": 0.5312676436034045
+      },
+      "Washington": {
+        "homes": 4619,
+        "median_error": 0.11802286574552734,
+        "baseline_median_error": 0.16175802278642326,
+        "within_10pct": 0.43580861658367614,
+        "within_20pct": 0.6992855596449448,
+        "range_coverage": 0.7941112794977268,
+        "median_range_width": 0.48996124629876775
+      },
+      "West Virginia": {
+        "homes": 775,
+        "median_error": 0.20553320188851376,
+        "baseline_median_error": 0.24875823069096048,
+        "within_10pct": 0.25806451612903225,
+        "within_20pct": 0.4864516129032258,
+        "range_coverage": 0.7729032258064517,
+        "median_range_width": 0.8591920925727571
+      },
+      "Wisconsin": {
+        "homes": 1945,
+        "median_error": 0.1894246823625857,
+        "baseline_median_error": 0.2260760214518306,
+        "within_10pct": 0.28688946015424166,
+        "within_20pct": 0.522879177377892,
+        "range_coverage": 0.7840616966580977,
+        "median_range_width": 0.7562544225082248
+      }
+    }
+  }
+}

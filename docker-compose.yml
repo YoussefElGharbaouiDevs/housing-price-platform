@@ -186,3 +186,19 @@ services:
         condition: service_healthy
       airflow-init:
         condition: service_completed_successfully
+
+  # Not started by "up". Train with: docker compose run --rm ml
+  ml:
+    build: ./ml
+    profiles: [ "ml" ]
+    environment:
+      POSTGRES_DW_HOST: postgres
+      POSTGRES_DW_PORT: 5432
+      POSTGRES_DW_USER: airflow
+      POSTGRES_DW_PASSWORD: airflow
+      POSTGRES_DW_DB: datawarehouse
+    volumes:
+      - ./ml:/app/ml
+    depends_on:
+      postgres:
+        condition: service_healthy

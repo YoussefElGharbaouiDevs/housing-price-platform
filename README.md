@@ -36,6 +36,7 @@ The objective is to replicate a production-grade analytics architecture while ap
 | Data Warehouse | PostgreSQL | Analytical serving layer |
 | Orchestration | Apache Airflow | DAG scheduling & automation |
 | Visualization | Metabase | BI dashboards |
+| Price Prediction | scikit-learn | Home price estimates with a range |
 | Data Catalog | dbt Docs | Lineage & documentation |
 | Infrastructure | Docker Compose | Containerized environment |
 
@@ -117,6 +118,7 @@ The architecture reflects modern cloud-native ELT practices widely used in data 
 ├── data/
 ├── dbt/
 ├── ingestion/
+├── ml/
 ├── postgres-init/
 ├── docker-compose.yml
 └── README.md
@@ -156,6 +158,22 @@ variables for the ingestion scripts, passed to the Airflow services:
 | `SPARK_MASTER` | `local[4]` |
 | `SPARK_DRIVER_MEMORY` | `1g` |
 | `HOUSING_DATA_PATH` | `/opt/airflow/data/realtor-data.csv` |
+
+---
+
+# Price Prediction Model
+
+Training uses the `gold_homes` table, so run the pipeline (or `dbt run`) first.
+
+```bash
+docker-compose run --rm ml                          # train, about 2 minutes
+docker-compose run --rm ml python -m pytest tests   # unit tests
+docker-compose run --rm ml python predict.py --state Texas --city Austin --zip 78704 --beds 2 --baths 2 --sqft 1100
+```
+
+Training saves the model to `ml/models/` (not in git) and its accuracy on unseen
+homes to [ml/reports/accuracy.md](ml/reports/accuracy.md). Estimates reflect
+2021-2022 US listing prices.
 
 ---
 

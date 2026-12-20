@@ -33,6 +33,9 @@ SELECT
     TRY_CAST(bed AS INT) AS bedrooms,
     TRY_CAST(bath AS DOUBLE) AS bathrooms,
     TRY_CAST(house_size AS DOUBLE) AS sqft,
-    TRY_CAST(acre_lot AS DOUBLE) AS acre_lot
+    TRY_CAST(acre_lot AS DOUBLE) AS acre_lot,
+    TRY_CAST(street AS BIGINT) AS street,
+    TRY_CAST(status AS VARCHAR) AS status,
+    TRY_CAST(prev_sold_date AS DATE) AS prev_sold_date
 FROM raw_data
 WHERE price IS NOT NULL

@@ -1,0 +1,2 @@
+# Run inside Linux containers, so they must keep LF endings on Windows
+*.sh text eol=lf

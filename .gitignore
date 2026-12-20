@@ -72,3 +72,7 @@ data/
 *.csv
 *.parquet
 *.db
+
+# Trained models (rebuild with: docker compose run --rm ml)
+ml/models/
+.pytest_cache/
