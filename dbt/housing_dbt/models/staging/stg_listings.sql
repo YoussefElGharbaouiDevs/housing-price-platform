@@ -1,8 +1,28 @@
 {{ config(materialized='view') }}
 
-WITH raw_data AS (
+-- Every load is a full snapshot of the CSV, so only the latest one is used.
+-- The load timestamp comes from the path:
+--   dataset/load_id=20261220_161139/part-*.parquet  (Spark)
+--   dataset/housing_20260520_133358.parquet         (older pandas loads)
+WITH all_loads AS (
+    SELECT
+        *,
+        regexp_extract(filename, '\d{8}_\d{6}') AS load_id
+    FROM read_parquet(
+        's3://bronze/dataset/**/*.parquet',
+        filename = true,
+        union_by_name = true,
+        hive_partitioning = false
+    )
+),
+
+raw_data AS (
     SELECT *
-    FROM read_parquet('s3://bronze/dataset/*.parquet')
+    FROM all_loads
+    WHERE load_id = (
+        SELECT MAX(regexp_extract(file, '\d{8}_\d{6}'))
+        FROM glob('s3://bronze/dataset/**/*.parquet')
+    )
 )
 
 SELECT

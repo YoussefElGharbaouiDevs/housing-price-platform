@@ -1,12 +1,11 @@
 import os
-import json
-import time
-import requests
-import pandas as pd
-from kafka import KafkaProducer
+from datetime import datetime, timezone
 
-def json_serializer(data):
-    return json.dumps(data).encode('utf-8')
+import requests
+from pyspark.sql import functions as F
+
+from spark_common import FRED_SCHEMA, LISTING_SCHEMA, TOPIC_NAME, get_spark
+
 
 def fetch_fred_data(series_id, api_key):
     url = f"https://api.stlouisfed.org/fred/series/observations?series_id={series_id}&api_key={api_key}&file_type=json"
@@ -18,46 +17,37 @@ def fetch_fred_data(series_id, api_key):
         print(f"Error fetching {series_id}: {response.text}")
         return []
 
+
+def send_to_kafka(df, kafka_broker):
+    (df.write
+        .format('kafka')
+        .option('kafka.bootstrap.servers', kafka_broker)
+        .option('topic', TOPIC_NAME)
+        .save())
+
+
 def main():
     kafka_broker = os.getenv('KAFKA_BOOTSTRAP_SERVERS', 'kafka:29092')
-    topic_name = 'housing_raw'
-    data_path = '/opt/airflow/data/realtor-data.csv' ## to be replaced with /opt/airflow/data/realtor-data.csv in production
+    data_path = os.getenv('HOUSING_DATA_PATH', '/opt/airflow/data/realtor-data.csv')
     fred_api_key = os.getenv('FRED_API_KEY')
-    
-    print(f"Connecting to Kafka broker at {kafka_broker}")
-    
-    producer = None
-    retries = 5
-    while retries > 0:
-        try:
-            producer = KafkaProducer(
-                bootstrap_servers=[kafka_broker],
-                value_serializer=json_serializer
-            )
-            print("Successfully connected to Kafka")
-            break
-        except Exception as e:
-            print(f"Failed to connect to Kafka: {e}. Retrying in 5 seconds...")
-            retries -= 1
-            time.sleep(5)
-            
-    if not producer:
-        print("Could not connect to Kafka. Exiting.")
-        return
+
+    spark = get_spark('housing_producer')
 
     # 1. Fetch from FRED API
     if fred_api_key:
-        series_to_fetch = ['MORTGAGE30US', 'CSUSHPINSA']
-        for series_id in series_to_fetch:
+        for series_id in ['MORTGAGE30US', 'CSUSHPINSA']:
             print(f"Fetching {series_id} from FRED API...")
             observations = fetch_fred_data(series_id, fred_api_key)
-            for obs in observations:
-                message = {
-                    "source": "api",
-                    "series_id": series_id,
-                    "payload": obs
-                }
-                producer.send(topic_name, value=message)
+            if observations:
+                rows = [tuple(obs.get(name) for name in FRED_SCHEMA.names) for obs in observations]
+                messages = spark.createDataFrame(rows, FRED_SCHEMA).select(
+                    F.to_json(F.struct(
+                        F.lit('api').alias('source'),
+                        F.lit(series_id).alias('series_id'),
+                        F.struct(*FRED_SCHEMA.names).alias('payload'),
+                    )).alias('value')
+                )
+                send_to_kafka(messages, kafka_broker)
             print(f"Sent {len(observations)} records for {series_id}")
     else:
         print("FRED_API_KEY not set. Skipping FRED API ingestion.")
@@ -65,29 +55,25 @@ def main():
     # 2. Read Dataset
     if not os.path.exists(data_path):
         print(f"Data file not found at {data_path}.")
-        producer.flush()
+        spark.stop()
         return
 
-    print(f"Reading dataset from {data_path}")
-    df = pd.read_csv(data_path)
-    
-    print(f"Sending {len(df)} dataset records to Kafka topic '{topic_name}'")
-    count = 0
-    for _, row in df.iterrows():
-        # Clean up row dict to avoid NaN issues with JSON
-        record = row.dropna().to_dict()
-        message = {
-            "source": "dataset",
-            "payload": record
-        }
-        producer.send(topic_name, value=message)
-        count += 1
-        if count % 1000 == 0:
-            print(f"Sent {count} dataset records...")
-            time.sleep(0.05)
-            
-    producer.flush()
-    print(f"Finished sending {count} dataset records to Kafka.")
+    print(f"Sending dataset {data_path} to Kafka topic '{TOPIC_NAME}'")
+    listings = spark.read.csv(f'file://{data_path}', header=True, schema=LISTING_SCHEMA)
+    # Identifies this full snapshot of the CSV, so dbt can read only the latest one
+    load_id = datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')
+    # to_json omits null fields, so missing values never reach the message
+    messages = listings.select(
+        F.to_json(F.struct(
+            F.lit('dataset').alias('source'),
+            F.lit(load_id).alias('load_id'),
+            F.struct(*LISTING_SCHEMA.names).alias('payload'),
+        )).alias('value')
+    )
+    send_to_kafka(messages, kafka_broker)
+    print("Finished sending dataset records to Kafka.")
+    spark.stop()
+
 
 if __name__ == "__main__":
     main()

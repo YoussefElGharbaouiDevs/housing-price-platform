@@ -29,7 +29,7 @@ The objective is to replicate a production-grade analytics architecture while ap
 
 | Layer | Technology | Purpose |
 |---|---|---|
-| Ingestion | Python Producer/Consumer | CSV ingestion & streaming |
+| Ingestion | PySpark Producer/Consumer | CSV ingestion & streaming |
 | Message Broker | Apache Kafka + ZooKeeper | Event streaming |
 | Data Lake (Bronze) | MinIO (S3-compatible) | Raw parquet storage |
 | Processing Engine | dbt + DuckDB | Data transformations |
@@ -138,14 +138,24 @@ cd Housing-Data-Pipeline
 Place your housing dataset inside:
 
 ```text
-data/housing_data.csv
+data/realtor-data.csv
 ```
 
 ## 3. Start the Infrastructure
 
 ```bash
-docker-compose up -d
+docker-compose up -d --build
 ```
+
+Spark runs in local mode inside the Airflow image (Java 17 and the Kafka/S3A
+jars are included), so nothing else needs installing. Optional environment
+variables for the ingestion scripts, passed to the Airflow services:
+
+| Variable | Default |
+|---|---|
+| `SPARK_MASTER` | `local[4]` |
+| `SPARK_DRIVER_MEMORY` | `1g` |
+| `HOUSING_DATA_PATH` | `/opt/airflow/data/realtor-data.csv` |
 
 ---
 
@@ -154,7 +164,7 @@ docker-compose up -d
 | Service | URL |
 |---|---|
 | Airflow UI | http://localhost:8080 |
-| MinIO UI | http://localhost:9001 |
+| MinIO UI | http://localhost:9002 |
 | Metabase | http://localhost:3000 |
 | dbt Docs | http://localhost:8081 |
 
