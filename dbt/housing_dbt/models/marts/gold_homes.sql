@@ -1,9 +1,10 @@
 {{ config(
     materialized='table',
-    post_hook="COMMIT; DROP TABLE IF EXISTS pg.public.gold_homes; CREATE TABLE pg.public.gold_homes AS SELECT * FROM {{ this }}; BEGIN TRANSACTION;"
+    post_hook="COMMIT; DROP TABLE IF EXISTS pg.public.gold_homes; CREATE TABLE pg.public.gold_homes AS SELECT * FROM {{ this }}; CREATE INDEX gold_homes_zip_idx ON pg.public.gold_homes (zip_code, bedrooms); BEGIN TRANSACTION;"
 ) }}
 
--- One row per home, used to train the price model (see ml/).
+-- One row per home, used to train the price model (see ml/) and, through the
+-- index, to look up similar homes in the web app (see web/).
 -- Drops land (no beds, baths or size) and implausible values.
 WITH usable AS (
     SELECT *

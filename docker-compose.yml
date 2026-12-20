@@ -202,3 +202,26 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+
+  # Dashboard and price estimates. Shares the ml image, so the model is loaded
+  # with the same library versions it was trained with.
+  web:
+    build: ./ml
+    working_dir: /app/web
+    command: uvicorn app:app --host 0.0.0.0 --port 8000
+    restart: on-failure
+    environment:
+      PYTHONPATH: /app/ml
+      POSTGRES_DW_HOST: postgres
+      POSTGRES_DW_PORT: 5432
+      POSTGRES_DW_USER: airflow
+      POSTGRES_DW_PASSWORD: airflow
+      POSTGRES_DW_DB: datawarehouse
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./web:/app/web:ro
+      - ./ml:/app/ml:ro
+    depends_on:
+      postgres:
+        condition: service_healthy

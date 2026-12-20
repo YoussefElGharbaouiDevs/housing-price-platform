@@ -35,6 +35,7 @@ The objective is to replicate a production-grade analytics architecture while ap
 | Processing Engine | dbt + DuckDB | Data transformations |
 | Data Warehouse | PostgreSQL | Analytical serving layer |
 | Orchestration | Apache Airflow | DAG scheduling & automation |
+| Web App | FastAPI + JavaScript | Market dashboard and price estimates |
 | Visualization | Metabase | BI dashboards |
 | Price Prediction | scikit-learn | Home price estimates with a range |
 | Data Catalog | dbt Docs | Lineage & documentation |
@@ -120,6 +121,7 @@ The architecture reflects modern cloud-native ELT practices widely used in data 
 ├── ingestion/
 ├── ml/
 ├── postgres-init/
+├── web/
 ├── docker-compose.yml
 └── README.md
 ```
@@ -177,10 +179,23 @@ homes to [ml/reports/accuracy.md](ml/reports/accuracy.md). Estimates reflect
 
 ---
 
+# Web App
+
+Open http://localhost:8000 for price estimates and the market dashboard. It starts
+with the rest of the stack. Estimates need a trained model (see above); a newly
+trained model is picked up without a restart.
+
+```bash
+docker-compose run --rm --no-deps web python -m pytest -p no:cacheprovider tests
+```
+
+---
+
 # Access Services
 
 | Service | URL |
 |---|---|
+| Web App | http://localhost:8000 |
 | Airflow UI | http://localhost:8080 |
 | MinIO UI | http://localhost:9002 |
 | Metabase | http://localhost:3000 |
