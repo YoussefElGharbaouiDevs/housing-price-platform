@@ -2,7 +2,7 @@
 
 A production-like Data Engineering project designed to process, transform, and analyze US housing market data using a modern ELT architecture.
 
-The platform simulates a real-world analytical data stack by integrating distributed ingestion, event streaming, data lake storage, orchestration, transformation, governance, and BI visualization tools.
+The platform simulates a real-world analytical data stack by integrating distributed ingestion, event streaming, data lake storage, orchestration, transformation, governance, machine learning, and a web application.
 
 ---
 
@@ -19,7 +19,8 @@ The pipeline automates the full lifecycle of housing data:
 - loading analytical models into a data warehouse
 - validating data quality
 - generating lineage and documentation
-- visualizing insights through dashboards
+- estimating home prices with a machine learning model
+- presenting insights and estimates in a web app
 
 The objective is to replicate a production-grade analytics architecture while applying best practices in orchestration, governance, and containerization.
 
@@ -36,7 +37,6 @@ The objective is to replicate a production-grade analytics architecture while ap
 | Data Warehouse | PostgreSQL | Analytical serving layer |
 | Orchestration | Apache Airflow | DAG scheduling & automation |
 | Web App | FastAPI + JavaScript | Market dashboard and price estimates |
-| Visualization | Metabase | BI dashboards |
 | Price Prediction | scikit-learn | Home price estimates with a range |
 | Data Catalog | dbt Docs | Lineage & documentation |
 | Infrastructure | Docker Compose | Containerized environment |
@@ -88,8 +88,8 @@ The objective is to replicate a production-grade analytics architecture while ap
                 |                             |
                 v                             v
      +-------------------+       +----------------------+
-     | Metabase          |       | dbt Docs & Lineage   |
-     | Dashboards        |       | Data Catalog         |
+     | Web App           |       | dbt Docs & Lineage   |
+     | Market & Prices   |       | Data Catalog         |
      +-------------------+       +----------------------+
 ```
 
@@ -198,7 +198,6 @@ docker-compose run --rm --no-deps web python -m pytest -p no:cacheprovider tests
 | Web App | http://localhost:8000 |
 | Airflow UI | http://localhost:8080 |
 | MinIO UI | http://localhost:9002 |
-| Metabase | http://localhost:3000 |
 | dbt Docs | http://localhost:8081 |
 
 ---

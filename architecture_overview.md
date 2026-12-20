@@ -31,7 +31,9 @@ flowchart LR
     end
 
     subgraph Consumption["Consumption Layer"]
-        Postgres --> Metabase[Metabase <br>Dashboards]
+        Postgres -->|Train| Model[Price Model <br>scikit-learn]
+        Postgres --> Web[Web App <br>Dashboard and Estimates]
+        Model --> Web
     end
 
     subgraph Orchestration["Orchestration & Governance"]
@@ -58,9 +60,10 @@ Here is a breakdown of the specific tools used and *why* they were chosen:
 | **Data Lake Storage** | **MinIO** | An S3-compatible object storage. It acts as our "Bronze Layer" (Data Lake), storing raw data cheaply in optimized `.parquet` format. |
 | **Transformation Engine** | **DuckDB** | An ultra-fast, in-memory analytical database. It queries the Parquet files directly from MinIO without needing to load them into a traditional database first. |
 | **Transformation Logic** | **dbt (Data Build Tool)** | Handles the "T" in ELT. It allows us to write modular SQL `SELECT` statements to clean and aggregate data, treating SQL like software engineering (with version control, testing, and docs). |
-| **Data Warehouse** | **PostgreSQL** | Acts as our serving layer. Once DuckDB/dbt finishes calculating the final "Gold" metrics, it pushes those small, clean tables into Postgres for fast querying by BI tools. |
+| **Data Warehouse** | **PostgreSQL** | Acts as our serving layer. Once DuckDB/dbt finishes calculating the final "Gold" metrics, it pushes those small, clean tables into Postgres for fast querying by the web app and for training the price model. |
 | **Orchestration** | **Apache Airflow** | The "conductor" of the orchestra. It schedules and triggers the Python scripts and dbt commands in the correct sequence, handling retries and dependency management. |
-| **Visualization / BI** | **Metabase** | Connects to Postgres to create interactive dashboards and charts for business users to consume the data easily. |
+| **Price Prediction** | **scikit-learn** | Trains on the cleaned `gold_homes` table to estimate a home's price, with a low to high range. |
+| **Web App** | **FastAPI + JavaScript** | Serves the market dashboard and the price estimates from one page, reading from Postgres and the trained model. |
 | **Infrastructure** | **Docker Compose** | Containerizes all of the above services so the entire environment can be spun up on any machine with a single command. |
 
 ---
@@ -87,8 +90,8 @@ Because DuckDB is an in-memory process that spins up just to do the math, we nee
 ### Step 5: Data Quality & Governance (dbt test & docs)
 Airflow triggers `dbt test`. This runs automated checks against the newly created data in Postgres to ensure primary keys are `unique` and `not_null`. Finally, Airflow triggers `dbt docs generate`, which creates a fully searchable Data Catalog and lineage graph, served continuously via a dedicated web server on port 8081.
 
-### Step 6: Consumption (Metabase)
-Business users open **Metabase** (port 3000). Metabase queries the clean Gold tables in Postgres to populate the US Housing Market Dashboard, displaying KPIs, affordability maps, and market trends.
+### Step 6: Consumption (Web App)
+Users open the **web app** (port 8000). The market view reads the Gold tables in Postgres to show KPIs, prices by state and city, and affordability. The estimate view passes the chosen place and home details to the trained price model. The model is trained separately with `docker-compose run --rm ml`.
 
 ---
 
@@ -99,4 +102,4 @@ If asked about the strengths of this architecture, highlight these concepts:
 *   **Separation of Compute and Storage:** By using MinIO for storage and DuckDB for transformation, we decouple the two. We can scale storage infinitely without paying for expensive database compute.
 *   **Idempotency:** The pipeline is designed so that if it fails and runs again, it won't duplicate data. dbt drops and recreates the gold tables (`DROP TABLE IF EXISTS`), ensuring a clean state.
 *   **Data Governance:** We treat data as a product. The pipeline isn't considered "successful" just because data moved; it must pass automated quality tests (`dbt test`) and update the data catalog (`dbt docs`).
-*   **Hybrid Engine Approach:** We leverage the right tool for the job. We use DuckDB for heavy, fast, in-memory processing on Parquet files, but we serve the final lightweight results out of Postgres because Postgres is universally supported by BI tools like Metabase.
+*   **Hybrid Engine Approach:** We leverage the right tool for the job. We use DuckDB for heavy, fast, in-memory processing on Parquet files, but we serve the final lightweight results out of Postgres because Postgres handles many small, concurrent web requests well and is supported by almost every tool.
