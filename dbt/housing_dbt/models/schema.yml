@@ -2,7 +2,8 @@ version: 2
 
 models:
   - name: stg_listings
-    description: "Staging model for raw housing listings."
+    description: "Silver listings, as dbt reads them."
+    meta: {personal_data: "Indirect: street code and zip code"}
     columns:
       - name: price
         description: "Listing price"
@@ -10,12 +11,21 @@ models:
           - not_null
   
   - name: stg_economic_indicators
-    description: "Staging model for FRED economic indicators."
+    description: "Silver FRED indicators, as dbt reads them."
+    meta: {personal_data: "None"}
     columns:
       - name: series_id
         description: "FRED Series ID"
         tests:
           - not_null
+
+  - name: stg_live_listings
+    description: "Silver live listings, as dbt reads them."
+    columns:
+      - name: listing_id
+        tests:
+          - not_null
+          - unique
 
   - name: gold_price_stats
     description: "Gold model aggregating housing prices by state and including latest economic indicators."
@@ -82,7 +92,10 @@ models:
 
   - name: gold_homes
     description: "One cleaned row per home, used to train the price model."
+    meta: {personal_data: "Indirect: street code and zip code"}
     columns:
+      - name: street
+        description: "Numeric street code. Only used to keep homes of one building together when testing the models. Never shown in the web app."
       - name: price
         description: "Listing price"
         tests:

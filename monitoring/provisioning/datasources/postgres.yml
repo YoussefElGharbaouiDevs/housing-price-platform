@@ -1,0 +1,29 @@
+apiVersion: 1
+
+datasources:
+  - name: Warehouse
+    uid: warehouse
+    type: grafana-postgresql-datasource
+    url: postgres:5432
+    user: grafana_reader
+    isDefault: true
+    jsonData:
+      database: datawarehouse
+      sslmode: disable
+      postgresVersion: 1500
+      maxOpenConns: 5
+    secureJsonData:
+      password: $GRAFANA_DB_PASSWORD
+
+  - name: Airflow
+    uid: airflow
+    type: grafana-postgresql-datasource
+    url: postgres:5432
+    user: grafana_reader
+    jsonData:
+      database: airflow
+      sslmode: disable
+      postgresVersion: 1500
+      maxOpenConns: 3
+    secureJsonData:
+      password: $GRAFANA_DB_PASSWORD

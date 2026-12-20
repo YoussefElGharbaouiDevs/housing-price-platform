@@ -1,0 +1,38 @@
+version: 2
+
+# The Delta tables of the lakehouse that dbt starts from (written by ingestion/silver.py)
+sources:
+  - name: silver
+    description: "Cleaned, typed and deduplicated Delta tables in MinIO. Rows that break a quality rule go to silver/rejected with the reason."
+    tables:
+      - name: listings
+        description: "One row per historical listing, from the Realtor CSV through Kafka and Bronze."
+        meta:
+          external_location: "delta_scan('s3://silver/listings')"
+          origin: "Realtor listings dataset (CSV, batch)"
+          owner: "Data engineering"
+          personal_data: "Indirect: street code, zip code and broker code"
+          retention: "Replaced by each daily run"
+        columns:
+          - name: street
+            description: "Street as a numeric code, already encoded in the dataset. Not an address, but the same home keeps the same code."
+            meta: {personal_data: "indirect"}
+          - name: broker
+            description: "Broker as a numeric code, already encoded in the dataset. Stops here: no Gold table has it."
+            meta: {personal_data: "indirect"}
+      - name: economic_indicators
+        description: "Official US indicators, one value per series and date."
+        meta:
+          external_location: "delta_scan('s3://silver/economic_indicators')"
+          origin: "FRED API (daily call)"
+          owner: "Data engineering"
+          personal_data: "None"
+          retention: "Replaced by each daily run"
+      - name: live_listings
+        description: "Newest version of each live listing, with deleted ones marked."
+        meta:
+          external_location: "delta_scan('s3://silver/live_listings')"
+          origin: "Listing site database, through Debezium (change data capture)"
+          owner: "Data engineering"
+          personal_data: "None: simulated listings"
+          retention: "Replaced by each daily run"

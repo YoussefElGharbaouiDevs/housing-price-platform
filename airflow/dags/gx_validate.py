@@ -1,3 +1,4 @@
+import os
 import sys
 import great_expectations as gx
 import great_expectations.expectations as gxe
@@ -8,8 +9,8 @@ def run_validation():
     context = gx.get_context(mode="ephemeral")
 
     print("Connecting to PostgreSQL Data Warehouse...")
-    # This connection string matches the one used by Airflow in docker-compose
-    connection_string = "postgresql+psycopg2://airflow:airflow@postgres:5432/datawarehouse"
+    connection_string = (f"postgresql+psycopg2://{os.environ['POSTGRES_DW_USER']}:{os.environ['POSTGRES_DW_PASSWORD']}"
+                         f"@{os.environ['POSTGRES_DW_HOST']}:{os.environ['POSTGRES_DW_PORT']}/{os.environ['POSTGRES_DW_DB']}")
     
     try:
         datasource = context.data_sources.add_postgres(

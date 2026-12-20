@@ -18,7 +18,7 @@ def merge(cur):
     # Deleted listings are kept and marked, so this number can only grow
     if after < before:
         raise RuntimeError(f'The batch run has {after} live listings but {before} were already published. '
-                           'Check that s3://bronze/cdc_listings is complete.')
+                           'Check that the Delta table bronze/listing_changes is complete.')
     cur.execute('DELETE FROM serving_listings')
     cur.execute(f'INSERT INTO serving_listings ({COLUMNS}) SELECT {COLUMNS} FROM live_listings_batch')
     cur.execute('DELETE FROM serving_market_base')

@@ -32,14 +32,17 @@ The objective is to replicate a production-grade analytics architecture while ap
 |---|---|---|
 | Ingestion | PySpark Producer/Consumer | CSV ingestion & streaming |
 | Message Broker | Apache Kafka + ZooKeeper | Event streaming |
-| Data Lake (Bronze) | MinIO (S3-compatible) | Raw parquet storage |
-| Processing Engine | dbt + DuckDB | Data transformations |
+| Lakehouse | Delta Lake on MinIO (S3-compatible) | Versioned Bronze, Silver and Gold tables |
+| Processing Engine | Spark, dbt + DuckDB | Silver and cube in Spark, Gold tables in dbt |
+| Data Quality | Great Expectations, dbt tests | Checks before Silver and after Gold |
 | Data Warehouse | PostgreSQL | Analytical serving layer |
 | Orchestration | Apache Airflow | DAG scheduling & automation |
 | Change Data Capture | Debezium | Streams database changes to Kafka |
 | Stream Processing | Spark Structured Streaming | Real-time path |
 | Web App | FastAPI + JavaScript | Market dashboard and price estimates |
 | Price Prediction | scikit-learn | Home price estimates with a range |
+| Model Comparison | Spark MLlib + MLflow | Three tuned algorithms, tracked and registered |
+| Monitoring | Grafana | Service health, live delay, pipeline and quality |
 | Data Catalog | dbt Docs | Lineage & documentation |
 | Infrastructure | Docker Compose | Containerized environment |
 
@@ -48,52 +51,19 @@ The objective is to replicate a production-grade analytics architecture while ap
 # Pipeline Architecture
 
 ```text
-                    +----------------------+
-                    |  Housing CSV Dataset |
-                    +----------+-----------+
-                               |
-                               v
-                    +----------------------+
-                    | Kafka Producer       |
-                    +----------+-----------+
-                               |
-                               v
-                    +----------------------+
-                    | Apache Kafka         |
-                    | Topic: housing_raw   |
-                    +----------+-----------+
-                               |
-                               v
-                    +----------------------+
-                    | Kafka Consumer       |
-                    +----------+-----------+
-                               |
-                               v
-                    +----------------------+
-                    | MinIO Data Lake      |
-                    | Bronze Layer         |
-                    +----------+-----------+
-                               |
-                               v
-                    +----------------------+
-                    | dbt + DuckDB         |
-                    | Transformations      |
-                    +----------+-----------+
-                               |
-                               v
-                    +----------------------+
-                    | PostgreSQL Warehouse |
-                    | Gold Layer           |
-                    +----------+-----------+
-                               |
-                +--------------+--------------+
-                |                             |
-                v                             v
-     +-------------------+       +----------------------+
-     | Web App           |       | dbt Docs & Lineage   |
-     | Market & Prices   |       | Data Catalog         |
-     +-------------------+       +----------------------+
+ CSV, FRED API ---> Kafka ---> Bronze ---> quality ---> Silver ---> Gold ---> PostgreSQL ---> Web App
+                      ^        raw, with   gate         clean       dbt       (serving)       dashboards,
+                      |        source and               Spark       tables,                   estimates,
+ source-db --> Debezium        time                     + rejects   cube                      Explore, Live
+ (live changes)       |                                               |                          ^
+                      |                                               +--> MLlib, MLflow         |
+                      +--------------- Spark Streaming, ~5 s ------------------------------------+
+
+ Bronze, Silver and Gold are Delta tables in MinIO.  Airflow runs the daily path, Grafana watches everything.
 ```
+
+The daily Airflow run: producer, consumer, quality gate, Silver, dbt run, dbt tests,
+Gold checks, Gold export to Delta, cube, merge with the live data, catalogue, model training.
 
 ---
 
@@ -120,8 +90,10 @@ The architecture reflects modern cloud-native ELT practices widely used in data 
 ├── airflow/
 ├── data/
 ├── dbt/
+├── docs/
 ├── ingestion/
 ├── ml/
+├── monitoring/
 ├── postgres-init/
 ├── web/
 ├── docker-compose.yml
@@ -147,7 +119,13 @@ Place your housing dataset inside:
 data/realtor-data.csv
 ```
 
-## 3. Start the Infrastructure
+## 3. Choose the Passwords
+
+Copy `.env.example` to `.env` and replace every value. The platform does not start
+when one is missing. Set them before the first start: databases keep the password
+they were created with.
+
+## 4. Start the Infrastructure
 
 ```bash
 docker-compose up -d --build
@@ -171,7 +149,7 @@ The platform has a large history and also needs fresh data within seconds, so it
 uses two paths that meet in Gold:
 
 ```text
-Batch, daily:  CSV + FRED -> Kafka -> Spark -> Bronze -> dbt --------------+
+Batch, daily:  CSV + FRED -> Kafka -> Spark -> Delta -> dbt ---------------+
                                                  ^                         |
 Speed, ~5 s:   source-db -> Debezium -> Kafka -> Spark Streaming -> speed -+-> Gold views -> Web App
 ```
@@ -181,7 +159,7 @@ Speed, ~5 s:   source-db -> Debezium -> Kafka -> Spark Streaming -> speed -+-> G
 - **Debezium** captures every insert, update and delete into the topic
   `live.public.listings`.
 - **stream** (Spark Structured Streaming) updates `speed_listings` every 5 seconds
-  and stores every change in `s3://bronze/cdc_listings` every 5 minutes.
+  and stores every change in the Delta table `bronze/listing_changes` every 5 minutes.
 - **merge_live_data**, in the daily DAG, publishes the batch result and drops the
   speed rows it covers. `gold_live_listings` and `gold_market_live` combine both
   paths, keeping the newest version of each listing by its database change number.
@@ -209,7 +187,50 @@ docker-compose exec airflow-scheduler python -m unittest discover -s /opt/airflo
 
 ---
 
+# Lakehouse (Delta Lake)
+
+| Layer | Content |
+|---|---|
+| Bronze | Every message exactly as received, with its source, Kafka position and arrival time. Unreadable ones are kept too. |
+| Silver | Typed and deduplicated. Rows that break a rule go to `silver/rejected` with the reason. |
+| Gold | Business tables, the market cube and the machine learning features. |
+
+The quality rules are written once, in `ingestion/quality.py`. Great Expectations
+uses them to stop the pipeline when too many rows are bad, and Silver uses them to
+set aside the individual bad rows.
+
+```bash
+docker-compose exec airflow-scheduler python /opt/airflow/ingestion/show_lakehouse.py                            # all tables
+docker-compose exec airflow-scheduler python /opt/airflow/ingestion/show_lakehouse.py gold/gold_market_overview   # versions of one
+```
+
+**Cube.** `ingestion/build_cube.py` uses `GROUP BY CUBE` in Spark SQL to compute the number
+of listings and the prices for every combination of state, status, price band, bedrooms and
+size, with every total. The Explore page of the web app reads it.
+
+---
+
+# Model Comparison (Spark MLlib and MLflow)
+
+`ml/spark/train_mllib.py` compares linear regression, a random forest and gradient-boosted
+trees. Each one is tuned with 3-fold cross-validation on a sample, trained on 500,000
+homes, and scored on homes it has never seen. MLflow (http://localhost:5000) records every
+attempt, and the best model is registered there as `champion`.
+Results: [ml/reports/mllib_comparison.md](ml/reports/mllib_comparison.md).
+
+It is the last step of the daily run, and does nothing when the homes have not changed.
+
+```bash
+docker-compose exec -e SPARK_DRIVER_MEMORY=2g airflow-scheduler python /opt/airflow/ml/spark/train_mllib.py --force
+docker-compose exec airflow-scheduler python -m unittest discover -s /opt/airflow/ml/spark/tests
+```
+
+---
+
 # Price Prediction Model
+
+This is the scikit-learn model behind the estimates in the web app.
+
 
 Training uses the `gold_homes` table, so run the pipeline (or `dbt run`) first.
 
@@ -237,7 +258,27 @@ docker-compose run --rm --no-deps web python -m pytest -p no:cacheprovider tests
 
 ---
 
+# Monitoring
+
+Grafana (http://localhost:3000) opens on a live dashboard: service health, changes per
+minute, delay from a change to the warehouse, duration of each pipeline step, and the result
+of each quality rule. No login is needed to look at it. `ingestion/monitor.py` checks every
+service every 10 seconds.
+
+To see a failure on it, run `docker-compose stop debezium`, wait, then `docker-compose start debezium`.
+
+---
+
+# Governance
+
+Catalogue, data quality, security and GDPR: [docs/GOVERNANCE.md](docs/GOVERNANCE.md).
+
+---
+
 # Access Services
+
+Every address works from this computer only.
+
 
 | Service | URL |
 |---|---|
@@ -246,6 +287,8 @@ docker-compose run --rm --no-deps web python -m pytest -p no:cacheprovider tests
 | Debezium API | http://localhost:8083/connectors/listings/status |
 | MinIO UI | http://localhost:9002 |
 | dbt Docs | http://localhost:8081 |
+| MLflow | http://localhost:5000 |
+| Grafana | http://localhost:3000 |
 
 ---
 

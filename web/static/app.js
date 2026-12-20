@@ -433,6 +433,95 @@ async function loadMarket() {
   renderCities();
 }
 
+// ---------- explore: the analytical cube ----------
+
+const DIMENSIONS = { state: 'State', status: 'Status', price_band: 'Asking price', bedrooms: 'Bedrooms', size_band: 'Size' };
+const CUBE_FORMATS = {
+  median_price: compactMoney, avg_price: compactMoney, avg_price_per_sqft: money, listings: number,
+};
+const cube = { rows: 'state', cols: 'bedrooms', filters: {} };
+let cubeRequest = 0;
+
+function fillDimensions() {
+  for (const [id, other] of [['rows', 'cols'], ['cols', 'rows']]) {
+    $('cube-' + id).replaceChildren(...Object.entries(DIMENSIONS).filter(([key]) => key !== cube[other])
+      .map(([key, name]) => el('option', { value: key, selected: key === cube[id] }, name)));
+  }
+}
+
+async function loadCube() {
+  const request = ++cubeRequest;
+  fillDimensions();
+  const measure = $('cube-measure').value;
+  const shown = [cube.rows, cube.cols];
+  const filters = Object.fromEntries(Object.entries(cube.filters).filter(([key, value]) => value && !shown.includes(key)));
+  $('cube-card').classList.add('busy');
+  try {
+    const data = await api('cube?' + new URLSearchParams({ rows: cube.rows, cols: cube.cols, measure, ...filters }));
+    if (request !== cubeRequest) return;
+    showError('cube-error');
+    $('cube-card').hidden = false;
+    renderCube(data, measure, filters);
+  } catch (e) {
+    if (request !== cubeRequest) return;
+    showError('cube-error', e.message);
+    $('cube-card').hidden = true;
+  } finally {
+    if (request === cubeRequest) $('cube-card').classList.remove('busy');
+  }
+}
+
+function renderCube(data, measure, filters) {
+  const format = CUBE_FORMATS[measure];
+  const cells = new Map(data.cells.map(c => [c.row + '|' + c.col, c]));
+  // Leave out rows and columns with nothing in them
+  const rows = data.labels[cube.rows].filter(r => cells.has(r + '|All'));
+  const cols = data.labels[cube.cols].filter(c => cells.has('All|' + c));
+  const values = data.cells.filter(c => c.row !== 'All' && c.col !== 'All' && c.value != null).map(c => c.value).sort((a, b) => a - b);
+  const limits = [...new Set(Array.from({ length: SHADES - 1 }, (_, i) => values[Math.floor(values.length * (i + 1) / SHADES)]))];
+  const shade = value => 1 + limits.filter(limit => value >= limit).length;
+
+  const name = $('cube-measure').selectedOptions[0].textContent;
+  const where = Object.values(filters);
+  $('cube-title').textContent = `${name} by ${DIMENSIONS[cube.rows].toLowerCase()} and ${DIMENSIONS[cube.cols].toLowerCase()}`
+    + (where.length ? ': ' + where.join(', ') : '');
+
+  $('cube-filters').replaceChildren(...Object.entries(DIMENSIONS).filter(([key]) => key !== cube.rows && key !== cube.cols)
+    .map(([key, label]) => {
+      const select = el('select', {}, el('option', { value: '' }, 'All'),
+        ...data.labels[key].map(v => el('option', { value: v, selected: v === filters[key] }, v)));
+      select.dataset.filter = key;
+      return el('label', {}, label, select);
+    }));
+
+  const cell = (row, col) => {
+    const c = cells.get(row + '|' + col);
+    const td = el('td', {}, c && c.value != null ? format(c.value) : '–');
+    if (row === 'All' || col === 'All') td.className = 'total';
+    else if (c && c.value != null) td.style.cssText = `background:var(--seq-${shade(c.value)});color:var(--seq-${shade(c.value)}-ink)`;
+    if (c) {
+      const place = [row, col].filter(v => v !== 'All').join(', ') || 'Everything';
+      td.addEventListener('pointermove', e => showTip(e.clientX, e.clientY, c.value == null ? 'Not known' : format(c.value),
+        [place, number(c.listings) + ' listings']));
+      td.addEventListener('pointerleave', hideTip);
+    }
+    return td;
+  };
+  const head = text => el('th', { scope: 'col' }, text);
+  const line = (row, title) => el('tr', {}, el('th', { scope: 'row' }, title), ...cols.map(c => cell(row, c)), cell(row, 'All'));
+  $('cube-table').replaceChildren(rows.length
+    ? el('table', {}, el('thead', {}, el('tr', {}, head(DIMENSIONS[cube.rows]), ...cols.map(head), head('All'))),
+      el('tbody', {}, line('All', 'All'), ...rows.map(r => line(r, r))))
+    : el('p', { className: 'sub' }, 'No listings match these choices.'));
+  $('cube-legend').replaceChildren(...(limits.length && rows.length ? [el('ul', { className: 'legend' },
+    ...[`Under ${format(limits[0])}`, ...limits.map((l, i) => i + 1 < limits.length ? `${format(l)} to ${format(limits[i + 1])}` : `${format(l)} and over`)]
+      .map((text, i) => {
+        const swatch = el('i');
+        swatch.style.background = `var(--seq-${i + 1})`;
+        return el('li', {}, swatch, text);
+      }))] : []));
+}
+
 // ---------- live ----------
 
 const LIVE_SECONDS = 5;
@@ -512,7 +601,7 @@ async function refreshLive() {
 // ---------- start ----------
 
 function showView() {
-  const name = ['market', 'live'].find(view => location.hash === '#' + view) || 'estimate';
+  const name = ['market', 'explore', 'live'].find(view => location.hash === '#' + view) || 'estimate';
   for (const node of document.querySelectorAll('[data-view]')) node.hidden = node.dataset.view !== name;
   for (const link of document.querySelectorAll('nav a')) {
     if (link.hash === '#' + name) link.setAttribute('aria-current', 'page');
@@ -521,6 +610,7 @@ function showView() {
   hideTip();
   if (name === 'market') loadMarket();
   else if (name === 'live') refreshLive();
+  else if (name === 'explore') loadCube();
   else renderCurve();
   scrollTo(0, 0);
 }
@@ -548,6 +638,11 @@ $('examples').append(...EXAMPLES.map(example => {
 $('state').addEventListener('change', loadCities);
 $('city').addEventListener('input', loadZips);
 $('sqft').addEventListener('input', showSquareMetres);
+for (const side of ['rows', 'cols']) {
+  $('cube-' + side).addEventListener('change', e => { cube[side] = e.target.value; loadCube(); });
+}
+$('cube-measure').addEventListener('change', loadCube);
+$('cube-filters').addEventListener('change', e => { cube.filters[e.target.dataset.filter] = e.target.value; loadCube(); });
 $('form').addEventListener('submit', submitEstimate);
 $('place').addEventListener('change', () => choosePlace($('place').value));
 $('clear').addEventListener('click', () => { choosePlace(''); $('place').focus(); });

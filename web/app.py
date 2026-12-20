@@ -35,7 +35,7 @@ def query(sql, params=()):
     try:
         conn = psycopg2.connect(
             host=os.getenv('POSTGRES_DW_HOST', 'localhost'), port=os.getenv('POSTGRES_DW_PORT', '5432'),
-            user=os.getenv('POSTGRES_DW_USER', 'airflow'), password=os.getenv('POSTGRES_DW_PASSWORD', 'airflow'),
+            user=os.getenv('POSTGRES_DW_USER', 'airflow'), password=os.getenv('POSTGRES_DW_PASSWORD'),
             dbname=os.getenv('POSTGRES_DW_DB', 'datawarehouse'), connect_timeout=5)
         try:
             with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
@@ -138,6 +138,37 @@ def health():
 @app.get('/api/dashboard')
 def dashboard():
     return dashboard_cache.get()
+
+
+# The cube's dimensions, with their labels in reading order (see ingestion/build_cube.py)
+CUBE_LABELS = {
+    'state': None,  # every state in the data
+    'status': ['For sale', 'Sold', 'Ready to build'],
+    'price_band': ['Under $100K', '$100K-$250K', '$250K-$500K', '$500K-$750K', '$750K-$1M', '$1M and over'],
+    'bedrooms': ['1 bedroom', '2 bedrooms', '3 bedrooms', '4 bedrooms', '5 or more', 'Not given'],
+    'size_band': ['Under 1,000 sqft', '1,000-1,499 sqft', '1,500-1,999 sqft', '2,000-2,999 sqft',
+                  '3,000 sqft and over', 'Not given'],
+}
+CUBE_MEASURES = ('listings', 'median_price', 'avg_price', 'avg_price_per_sqft')
+
+
+@app.get('/api/cube')
+def cube(rows: str = 'state', cols: str = 'bedrooms', measure: str = 'median_price', state: str = 'All',
+         status: str = 'All', price_band: str = 'All', bedrooms: str = 'All', size_band: str = 'All'):
+    """One slice of the cube: two dimensions side by side, the others fixed to a value or 'All'."""
+    if rows not in CUBE_LABELS or cols not in CUBE_LABELS or rows == cols:
+        raise HTTPException(422, f'rows and cols must be two different values of: {", ".join(CUBE_LABELS)}')
+    if measure not in CUBE_MEASURES:
+        raise HTTPException(422, f'measure must be one of: {", ".join(CUBE_MEASURES)}')
+    chosen = {'state': state, 'status': status, 'price_band': price_band, 'bedrooms': bedrooms, 'size_band': size_band}
+    fixed = {d: v for d, v in chosen.items() if d not in (rows, cols)}
+    cells = query(
+        f"""SELECT {rows} AS row, {cols} AS col, listings, {measure} AS value FROM gold_market_cube
+            WHERE {' AND '.join(f'{d} = %s' for d in fixed)}""", tuple(fixed.values()))
+    states = [r['state'] for r in query(
+        """SELECT state FROM gold_market_cube WHERE state <> 'All' AND status = 'All' AND price_band = 'All'
+           AND bedrooms = 'All' AND size_band = 'All' ORDER BY state""")]
+    return {'cells': cells, 'labels': {**CUBE_LABELS, 'state': states}}
 
 
 @app.get('/api/live')

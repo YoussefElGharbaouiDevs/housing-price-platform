@@ -123,6 +123,18 @@ form { display: grid; gap: 16px; }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 16px 0 0; padding: 0; list-style: none; font-size: 14px; color: var(--ink-2); }
 .legend i, .donut-legend i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 7px; }
 
+/* ---------- explore ---------- */
+#cube-card { margin-top: 16px; }
+.filters-inner { display: flex; flex-wrap: wrap; gap: 12px 20px; margin-bottom: 18px; }
+.filters-inner label { flex: 0 1 200px; }
+.cube { max-height: 640px; overflow: auto; }
+.cube table { border-collapse: separate; border-spacing: 2px; }
+.cube th, .cube td { border: 0; border-radius: 4px; padding: 9px 12px; }
+.cube thead th { position: sticky; top: 0; z-index: 1; background: var(--surface); border-radius: 0; }
+.cube thead th:first-child { left: 0; z-index: 2; text-align: left; }
+.cube tbody th { position: sticky; left: 0; background: var(--surface); color: var(--ink); text-align: left; border-radius: 0; }
+.cube .total { font-weight: 600; background: var(--plane); }
+
 /* ---------- live ---------- */
 .status-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0; padding: 14px 22px; }
 .status-line span { color: var(--ink-2); }

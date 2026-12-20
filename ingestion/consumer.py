@@ -1,3 +1,8 @@
+"""Batch path, step 2: stores new Kafka messages in the Bronze layer (Delta Lake).
+
+Nothing is lost here. A message that cannot be read is stored too, with its
+original text in corrupt_record, and is rejected later on the way to Silver.
+"""
 import json
 import os
 from datetime import datetime, timezone
@@ -6,9 +11,12 @@ from kafka import KafkaConsumer, TopicPartition
 from kafka.structs import OffsetAndMetadata
 from pyspark.sql import functions as F
 
-from spark_common import FRED_SCHEMA, LISTING_SCHEMA, TOPIC_NAME, get_spark
+from spark_common import (BRONZE_INDICATORS, BRONZE_LISTINGS, FRED_SCHEMA, LISTING_SCHEMA, TOPIC_NAME, get_spark,
+                          with_corrupt_record)
 
 GROUP_ID = 'housing_consumer_group_v2'
+# Where each record came from, and when
+METADATA = ['source', 'topic', 'partition', 'offset', 'kafka_timestamp', 'ingested_at']
 
 
 def get_offset_ranges(consumer):
@@ -32,16 +40,21 @@ def offsets_json(ranges, index):
 
 def parse_messages(messages):
     """Split raw JSON messages into (listings, api observations)."""
-    raw = messages.select(F.col('value').cast('string').alias('json'))
-    envelope = raw.select(
-        'json',
-        F.from_json('json', 'source STRING, series_id STRING, load_id STRING, payload STRING').alias('m'),
-    ).select('json', 'm.*')
+    envelope = (
+        messages.select(F.col('value').cast('string').alias('json'), 'topic', 'partition', 'offset',
+                        F.col('timestamp').alias('kafka_timestamp'))
+        .withColumn('m', F.from_json('json', 'source STRING, series_id STRING, load_id STRING, payload STRING'))
+        .select('json', 'topic', 'partition', 'offset', 'kafka_timestamp', 'm.*')
+        .withColumn('ingested_at', F.current_timestamp())
+    )
+
+    def read(payload, schema):
+        return F.from_json(payload, with_corrupt_record(schema), {'columnNameOfCorruptRecord': 'corrupt_record'})
 
     api = (
         envelope.where(F.col('source') == 'api')
-        .select(F.from_json('payload', FRED_SCHEMA).alias('p'), 'series_id')
-        .select('p.*', 'series_id')
+        .withColumn('p', read(F.col('payload'), FRED_SCHEMA))
+        .select('p.*', 'series_id', *METADATA)
     )
 
     # Messages without a source wrapper are bare listing records, with no load_id
@@ -49,10 +62,9 @@ def parse_messages(messages):
     listing_json = F.when(F.col('source') == 'dataset', F.col('payload')).otherwise(F.col('json'))
     listings = (
         envelope.where(F.coalesce(F.col('source'), F.lit('')) != 'api')
-        .select(F.from_json(listing_json, LISTING_SCHEMA).alias('p'),
-                F.coalesce('load_id', F.lit(fallback_load_id)).alias('load_id'))
-        .select('p.*', 'load_id')
-        .dropna(how='all', subset=LISTING_SCHEMA.names)  # malformed JSON parses to an all-null row
+        .withColumn('p', read(listing_json, LISTING_SCHEMA))
+        .withColumn('load_id', F.coalesce('load_id', F.lit(fallback_load_id)))
+        .select('p.*', 'load_id', *METADATA)
     )
     return listings, api
 
@@ -85,20 +97,20 @@ def main():
     if listings.isEmpty():
         print("No dataset records to write.")
     else:
-        # One folder per load. Only the folders present in this batch are replaced,
+        # One partition per load. Only the loads present in this batch are replaced,
         # so a retry after a failed commit does not duplicate rows.
-        (listings.write
+        (listings.write.format('delta')
             .mode('overwrite')
             .option('partitionOverwriteMode', 'dynamic')
             .partitionBy('load_id')
-            .parquet('s3a://bronze/dataset'))
-        print("Wrote dataset records to s3a://bronze/dataset")
+            .save(BRONZE_LISTINGS))
+        print(f"Wrote dataset records to {BRONZE_LISTINGS}")
 
     if api.isEmpty():
         print("No API records to write.")
     else:
-        api.write.mode('append').parquet('s3a://bronze/api')
-        print("Wrote API records to s3a://bronze/api")
+        api.coalesce(1).write.format('delta').mode('append').save(BRONZE_INDICATORS)
+        print(f"Wrote API records to {BRONZE_INDICATORS}")
 
     spark.stop()
     consumer.commit({tp: OffsetAndMetadata(end, '') for tp, (_, end) in ranges.items()})

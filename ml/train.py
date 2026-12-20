@@ -21,7 +21,7 @@ def load_homes():
         host=os.getenv('POSTGRES_DW_HOST', 'localhost'),
         port=os.getenv('POSTGRES_DW_PORT', '5432'),
         user=os.getenv('POSTGRES_DW_USER', 'airflow'),
-        password=os.getenv('POSTGRES_DW_PASSWORD', 'airflow'),
+        password=os.environ['POSTGRES_DW_PASSWORD'],
         dbname=os.getenv('POSTGRES_DW_DB', 'datawarehouse'),
     )
     buffer = io.StringIO()

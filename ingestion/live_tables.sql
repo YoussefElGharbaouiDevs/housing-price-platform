@@ -82,3 +82,33 @@ FROM (
     FROM gold_live_listings GROUP BY state
 ) parts
 GROUP BY state;
+
+-- ---------- Measurements for Grafana ----------
+CREATE SCHEMA IF NOT EXISTS monitoring;
+
+CREATE TABLE IF NOT EXISTS monitoring.service_checks (
+    at           timestamptz NOT NULL DEFAULT now(),
+    service      text NOT NULL,
+    up           boolean NOT NULL,
+    response_ms  double precision
+);
+CREATE INDEX IF NOT EXISTS service_checks_at_idx ON monitoring.service_checks (at);
+
+CREATE TABLE IF NOT EXISTS monitoring.stream_progress (
+    at        timestamptz NOT NULL DEFAULT now(),
+    query     text NOT NULL,
+    batch_id  bigint NOT NULL,
+    rows      bigint NOT NULL,
+    batch_ms  bigint NOT NULL,
+    behind    bigint
+);
+CREATE INDEX IF NOT EXISTS stream_progress_at_idx ON monitoring.stream_progress (at);
+
+-- One row per Great Expectations rule and pipeline run
+CREATE TABLE IF NOT EXISTS monitoring.quality_checks (
+    run_at        timestamptz NOT NULL,
+    source_table  text NOT NULL,
+    rule          text NOT NULL,
+    bad_percent   double precision NOT NULL,
+    passed        boolean NOT NULL
+);

@@ -62,6 +62,20 @@ def test_estimate(client):
     assert (sizes[0], sizes[-1]) == (550, 2200) and sizes == sorted(sizes)
 
 
+def test_cube_fixes_the_dimensions_that_are_not_shown(client, monkeypatch):
+    calls = []
+    monkeypatch.setattr(web, 'query', lambda sql, params=(): calls.append((sql, params)) or [])
+    r = client.get('/api/cube', params={'rows': 'status', 'cols': 'bedrooms', 'state': 'Texas', 'status': 'Sold'})
+    assert r.status_code == 200
+    # The filter on status is ignored, because status is already shown
+    assert calls[0][1] == ('Texas', 'All', 'All')
+
+
+def test_cube_rejects_unknown_names(client):
+    for params in ({'rows': 'state', 'cols': 'state'}, {'rows': 'price; DROP TABLE x'}, {'measure': 'secret'}):
+        assert client.get('/api/cube', params=params).status_code == 422
+
+
 def test_live_combines_both_paths(client, monkeypatch):
     def fake_query(sql, params=()):
         if 'serving_merges' in sql:

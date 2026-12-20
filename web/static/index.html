@@ -22,6 +22,7 @@
       <nav aria-label="Main">
         <a href="#estimate">Price estimate</a>
         <a href="#market">US market</a>
+        <a href="#explore">Explore</a>
         <a href="#live">Live</a>
       </nav>
       <button type="button" id="theme"></button>
@@ -35,6 +36,10 @@
       <div data-view="market" hidden>
         <h2>The US housing market, state by state</h2>
         <p>Click a state on the map to see its prices, listings and cities.</p>
+      </div>
+      <div data-view="explore" hidden>
+        <h2>Slice the market your way</h2>
+        <p>Compare any two sides of the market, and narrow it down with the others.</p>
       </div>
       <div data-view="live" hidden>
         <h2>The market as it changes</h2>
@@ -197,6 +202,29 @@
         <p class="note">Rates and the price index come from FRED and are up to date. Listing prices are from around 2021 and 2022.</p>
       </div>
     </section>
+    <section data-view="explore" hidden>
+      <div class="filters card" id="cube-controls">
+        <label>Rows <select id="cube-rows"></select></label>
+        <label>Columns <select id="cube-cols"></select></label>
+        <label>Show
+          <select id="cube-measure">
+            <option value="median_price">Median price</option>
+            <option value="avg_price">Average price</option>
+            <option value="avg_price_per_sqft">Price per sqft</option>
+            <option value="listings">Number of listings</option>
+          </select>
+        </label>
+      </div>
+      <p id="cube-error" class="card error" role="alert" hidden></p>
+      <div class="card" id="cube-card" hidden>
+        <h4 id="cube-title"></h4>
+        <div class="filters-inner" id="cube-filters"></div>
+        <div id="cube-table" class="scroll cube"></div>
+        <div id="cube-legend"></div>
+        <p class="sub">Point at a cell to see how many listings it is based on. A dash means there are none.</p>
+      </div>
+    </section>
+
     <section data-view="live" hidden>
       <p id="live-error" class="card error" role="alert" hidden></p>
       <div id="live-body" hidden>

@@ -2,12 +2,13 @@
 
 Two queries read the same Kafka topic:
 - speed: every few seconds, updates the newest version of each listing in Postgres
-- bronze: every few minutes, stores every change in the data lake for the batch path
+- bronze: every few minutes, adds every change to a Delta table for the batch path
 
 Both can safely receive the same change twice after a restart.
 """
 import os
 
+import psycopg2
 from kafka.admin import KafkaAdminClient, NewTopic
 from kafka.errors import TopicAlreadyExistsError
 from psycopg2.extras import execute_values
@@ -15,10 +16,9 @@ from pyspark.sql import Window
 from pyspark.sql import functions as F
 
 import serving
-from spark_common import get_spark
+from spark_common import BRONZE_CHANGES, get_spark
 
 TOPIC = 'live.public.listings'
-BRONZE_PATH = 's3a://bronze/cdc_listings'
 CHECKPOINTS = os.getenv('CHECKPOINT_DIR', '/opt/airflow/checkpoints')
 SPEED_SECONDS = os.getenv('SPEED_TRIGGER_SECONDS', '5')
 BRONZE_SECONDS = os.getenv('BRONZE_TRIGGER_SECONDS', '300')
@@ -100,8 +100,27 @@ def write_speed(changes, batch_id):
         conn.close()
 
 
-def write_bronze(changes, batch_id):
-    changes.coalesce(1).write.mode('append').parquet(BRONZE_PATH)
+def report_progress(spark, reported):
+    """Stores how each query is doing, for Grafana. Never stops the stream itself."""
+    rows = []
+    for query in spark.streams.active:
+        progress = query.lastProgress
+        if progress and progress['timestamp'] != reported.get(query.name):
+            reported[query.name] = progress['timestamp']
+            behind = (progress['sources'][0].get('metrics') or {}).get('maxOffsetsBehindLatest')
+            rows.append((query.name, progress['batchId'], progress['numInputRows'],
+                         progress['durationMs'].get('triggerExecution', 0), None if behind is None else int(float(behind))))
+    if not rows:
+        return
+    try:
+        conn = serving.connect()
+        try:
+            with conn, conn.cursor() as cur:
+                execute_values(cur, 'INSERT INTO monitoring.stream_progress (query, batch_id, rows, batch_ms, behind) VALUES %s', rows)
+        finally:
+            conn.close()
+    except psycopg2.Error as e:
+        print(f'Progress not stored: {e}', flush=True)
 
 
 def ensure_topic(broker):
@@ -124,8 +143,10 @@ def main():
 
     spark = get_spark('listings_stream')
     spark.conf.set('spark.sql.shuffle.partitions', '2')
+    # Merge the many small files a stream produces
+    spark.conf.set('spark.databricks.delta.autoCompact.enabled', 'true')
 
-    def start(name, write, seconds):
+    def read_changes():
         messages = (
             spark.readStream.format('kafka')
             .option('kafka.bootstrap.servers', broker)
@@ -134,17 +155,23 @@ def main():
             .option('maxOffsetsPerTrigger', 20000)
             .load()
         )
-        (parse_changes(messages).writeStream.queryName(name)
-            .foreachBatch(write)
-            .option('checkpointLocation', f'{CHECKPOINTS}/{name}')
-            .trigger(processingTime=f'{seconds} seconds')
-            .start())
+        return parse_changes(messages)
 
-    start('speed', write_speed, SPEED_SECONDS)
-    start('bronze', write_bronze, BRONZE_SECONDS)
+    (read_changes().writeStream.queryName('speed')
+        .foreachBatch(write_speed)
+        .option('checkpointLocation', f'{CHECKPOINTS}/speed')
+        .trigger(processingTime=f'{SPEED_SECONDS} seconds')
+        .start())
+    (read_changes().coalesce(1).writeStream.queryName('bronze')
+        .format('delta')
+        .option('checkpointLocation', f'{CHECKPOINTS}/bronze_delta')
+        .trigger(processingTime=f'{BRONZE_SECONDS} seconds')
+        .start(BRONZE_CHANGES))
     print('Streaming listing changes', flush=True)
     # Raises when either query fails, so the container exits and is restarted
-    spark.streams.awaitAnyTermination()
+    reported = {}
+    while not spark.streams.awaitAnyTermination(5):
+        report_progress(spark, reported)
 
 
 if __name__ == '__main__':

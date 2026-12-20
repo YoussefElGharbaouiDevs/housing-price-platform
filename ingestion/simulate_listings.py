@@ -18,7 +18,7 @@ MAX_FOR_SALE = 2000
 def connect_source():
     conn = psycopg2.connect(
         host=os.getenv('SOURCE_DB_HOST', 'source-db'), dbname='listings',
-        user=os.getenv('SOURCE_DB_USER', 'listings'), password=os.getenv('SOURCE_DB_PASSWORD', 'listings'))
+        user=os.getenv('SOURCE_DB_USER', 'listings'), password=os.environ['SOURCE_DB_PASSWORD'])
     conn.autocommit = True
     return conn
 

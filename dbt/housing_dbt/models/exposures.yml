@@ -1,0 +1,41 @@
+version: 2
+
+# Who uses the Gold tables, so the lineage graph runs from the sources to the users
+exposures:
+  - name: web_app
+    label: "Web app"
+    type: application
+    maturity: high
+    url: http://localhost:8000
+    description: "Market dashboard, price estimates and live listings. Reads with the read-only account web_reader."
+    owner: {name: "Data engineering", email: "data-team@example.com"}
+    depends_on:
+      - ref('gold_market_overview')
+      - ref('gold_price_stats')
+      - ref('gold_city_stats')
+      - ref('gold_property_segments')
+      - ref('gold_affordability')
+      - ref('gold_market_mix')
+      - ref('gold_economic_trends')
+      - ref('gold_homes')
+      - ref('live_listings_batch')
+      - ref('market_base_batch')
+
+  - name: market_cube
+    label: "Market cube"
+    type: analysis
+    maturity: high
+    description: "Spark SQL cube behind the Explore page: 5 dimensions with every total (ingestion/build_cube.py)."
+    owner: {name: "Data engineering", email: "data-team@example.com"}
+    depends_on:
+      - source('silver', 'listings')
+
+  - name: price_models
+    label: "Price models"
+    type: ml
+    maturity: medium
+    url: http://localhost:5000
+    description: "Spark MLlib comparison tracked in MLflow, and the scikit-learn model of the web app."
+    owner: {name: "Data engineering", email: "data-team@example.com"}
+    depends_on:
+      - ref('gold_homes')

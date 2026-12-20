@@ -18,34 +18,40 @@ The project is built on modern Data Engineering principles, primarily using a **
 flowchart LR
     subgraph Ingestion["Ingestion Layer"]
         CSV[Raw CSVs] -->|Producer| Kafka[Apache Kafka]
-        Kafka -->|Consumer| MinIO[(MinIO / S3 <br>Bronze Layer)]
+        SourceDB[(Listing site DB)] -->|Debezium| Kafka
+        Kafka -->|Spark| Bronze[(Bronze <br>Delta on MinIO)]
     end
 
     subgraph Transformation["Transformation Layer"]
-        MinIO -->|Read Parquet| DuckDB[DuckDB Engine]
-        DuckDB -->|dbt run| dbt[dbt Models <br>Silver/Gold]
+        Bronze -->|Great Expectations, Spark| Silver[(Silver <br>Delta on MinIO)]
+        Silver -->|dbt + DuckDB| dbt[Gold tables]
+        Silver -->|Spark SQL| Cube[Market cube]
     end
 
     subgraph Serving["Serving Layer"]
         dbt -->|Export| Postgres[(PostgreSQL <br>Data Warehouse)]
+        Cube --> Postgres
+        Kafka -->|Spark Streaming, about 5 s| Postgres
     end
 
     subgraph Consumption["Consumption Layer"]
         Postgres -->|Train| Model[Price Model <br>scikit-learn]
         Postgres --> Web[Web App <br>Dashboard and Estimates]
         Model --> Web
+        dbt --> MLlib[Spark MLlib <br>tracked in MLflow]
     end
 
     subgraph Orchestration["Orchestration & Governance"]
         Airflow[Apache Airflow] -.->|Triggers| Ingestion
         Airflow -.->|Triggers| Transformation
         dbtDocs[dbt Docs Server] -.->|Catalogs| dbt
+        Grafana[Grafana] -.->|Monitors| Serving
     end
 
     classDef storage fill:#f9f,stroke:#333,stroke-width:2px;
     classDef compute fill:#bbf,stroke:#333,stroke-width:2px;
-    class MinIO,Postgres storage;
-    class Kafka,DuckDB,dbt,Airflow compute;
+    class Bronze,Silver,Postgres,SourceDB storage;
+    class Kafka,dbt,Cube,MLlib,Airflow compute;
 ```
 
 ---
@@ -57,12 +63,15 @@ Here is a breakdown of the specific tools used and *why* they were chosen:
 | Component | Technology | Why we use it |
 | :--- | :--- | :--- |
 | **Message Broker** | **Apache Kafka** | Handles streaming data ingestion. It acts as a highly resilient buffer between the data source and our storage, ensuring we don't lose data if a downstream system goes offline. |
-| **Data Lake Storage** | **MinIO** | An S3-compatible object storage. It acts as our "Bronze Layer" (Data Lake), storing raw data cheaply in optimized `.parquet` format. |
-| **Transformation Engine** | **DuckDB** | An ultra-fast, in-memory analytical database. It queries the Parquet files directly from MinIO without needing to load them into a traditional database first. |
+| **Lakehouse** | **Delta Lake on MinIO** | MinIO is an S3-compatible object storage. Delta adds transactions and versions to its Parquet files, so a reader never sees a half-written table and an older version can be inspected. |
+| **Processing** | **Apache Spark** | Reads Kafka, writes Bronze and Silver, computes the cube and trains the MLlib models. The same parsing code serves the daily and the live path. |
+| **Transformation Engine** | **DuckDB** | A fast analytical database that runs inside dbt. It reads the Silver Delta tables directly from MinIO. |
 | **Transformation Logic** | **dbt (Data Build Tool)** | Handles the "T" in ELT. It allows us to write modular SQL `SELECT` statements to clean and aggregate data, treating SQL like software engineering (with version control, testing, and docs). |
 | **Data Warehouse** | **PostgreSQL** | Acts as our serving layer. Once DuckDB/dbt finishes calculating the final "Gold" metrics, it pushes those small, clean tables into Postgres for fast querying by the web app and for training the price model. |
 | **Orchestration** | **Apache Airflow** | The "conductor" of the orchestra. It schedules and triggers the Python scripts and dbt commands in the correct sequence, handling retries and dependency management. |
 | **Price Prediction** | **scikit-learn** | Trains on the cleaned `gold_homes` table to estimate a home's price, with a low to high range. |
+| **Model Comparison** | **Spark MLlib + MLflow** | Compares three algorithms with cross-validation. MLflow records every attempt and registers the best model. |
+| **Monitoring** | **Grafana** | Shows service health, the delay of the live path, the pipeline steps and the quality rules. |
 | **Web App** | **FastAPI + JavaScript** | Serves the market dashboard and the price estimates from one page, reading from Postgres and the trained model. |
 | **Infrastructure** | **Docker Compose** | Containerizes all of the above services so the entire environment can be spun up on any machine with a single command. |
 
@@ -76,16 +85,16 @@ If you are explaining the project, walk through the data's journey step-by-step:
 A Python script (`producer.py`) simulates a real-time data feed. It reads raw housing listings and FRED economic indicators (like mortgage rates) from local files/APIs and publishes them as individual events to **Kafka** topics. 
 
 ### Step 2: Data Loading to Bronze (The Consumer)
-A second Python script (`consumer.py`) listens to Kafka. It batches these incoming messages and writes them to **MinIO** as compressed **Parquet** files. Parquet is a columnar storage format that is highly optimized for analytical queries. This forms our raw "Bronze Layer."
+A Spark job (`consumer.py`) reads Kafka and stores every message in a **Bronze** Delta table in **MinIO**, exactly as received, with its source and arrival time. Live changes captured by Debezium arrive in Bronze through Spark Streaming.
 
-### Step 3: Transformation to Silver & Gold (dbt + DuckDB)
-**Airflow** triggers `dbt run`. 
-*   **DuckDB** connects to MinIO via the `httpfs` extension and reads the raw Parquet files.
-*   **dbt** creates **Staging Models** (Silver layer), which rename columns and cast data types (e.g., `stg_listings`).
-*   **dbt** then creates **Data Marts** (Gold layer). These are highly aggregated business tables (e.g., `gold_affordability`, `gold_market_overview`) that calculate average prices, merge in mortgage rates, and segment properties.
+### Step 3: Transformation to Silver & Gold
+*   **Quality gate:** Great Expectations checks Bronze and stops the pipeline when too many rows break a rule.
+*   **Silver** (`silver.py`, Spark): rows are typed and deduplicated. Bad rows go to `silver/rejected` with the reason.
+*   **Gold** (dbt + DuckDB): business tables such as `gold_affordability` and `gold_market_overview`, which calculate prices, merge in mortgage rates and segment properties.
+*   **Cube** (`build_cube.py`, Spark SQL): every total by state, status, price, bedrooms and size.
 
 ### Step 4: Export to Serving Layer (Postgres)
-Because DuckDB is an in-memory process that spins up just to do the math, we need a permanent place for dashboards to read from. Using a dbt `post_hook` and DuckDB's `postgres` extension, the final Gold tables are pushed directly into the **PostgreSQL Data Warehouse**.
+DuckDB only runs while dbt does, so we need a permanent place for dashboards to read from. Using a dbt `post_hook` and DuckDB's `postgres` extension, the final Gold tables are pushed directly into the **PostgreSQL Data Warehouse**.
 
 ### Step 5: Data Quality & Governance (dbt test & docs)
 Airflow triggers `dbt test`. This runs automated checks against the newly created data in Postgres to ensure primary keys are `unique` and `not_null`. Finally, Airflow triggers `dbt docs generate`, which creates a fully searchable Data Catalog and lineage graph, served continuously via a dedicated web server on port 8081.
@@ -95,11 +104,16 @@ Users open the **web app** (port 8000). The market view reads the Gold tables in
 
 ---
 
+### Step 7: Machine Learning and Monitoring
+The last step of the daily run compares three Spark MLlib algorithms and records them in **MLflow** (port 5000). **Grafana** (port 3000) watches the whole platform.
+
+---
+
 ## 4. Key Talking Points (For Interviews / Presentations)
 
 If asked about the strengths of this architecture, highlight these concepts:
 
-*   **Separation of Compute and Storage:** By using MinIO for storage and DuckDB for transformation, we decouple the two. We can scale storage infinitely without paying for expensive database compute.
+*   **Separation of Compute and Storage:** By using MinIO for storage and DuckDB for transformation, we decouple the two. Either one can grow or be replaced without touching the other.
 *   **Idempotency:** The pipeline is designed so that if it fails and runs again, it won't duplicate data. dbt drops and recreates the gold tables (`DROP TABLE IF EXISTS`), ensuring a clean state.
 *   **Data Governance:** We treat data as a product. The pipeline isn't considered "successful" just because data moved; it must pass automated quality tests (`dbt test`) and update the data catalog (`dbt docs`).
-*   **Hybrid Engine Approach:** We leverage the right tool for the job. We use DuckDB for heavy, fast, in-memory processing on Parquet files, but we serve the final lightweight results out of Postgres because Postgres handles many small, concurrent web requests well and is supported by almost every tool.
+*   **Hybrid Engine Approach:** We leverage the right tool for the job. We use DuckDB for heavy, fast, processing on Delta tables, but we serve the final lightweight results out of Postgres because Postgres handles many small, concurrent web requests well and is supported by almost every tool.
