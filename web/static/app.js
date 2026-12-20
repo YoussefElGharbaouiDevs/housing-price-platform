@@ -1,19 +1,5 @@
 'use strict';
 
-const $ = id => document.getElementById(id);
-const number = v => v == null ? '–' : Math.round(v).toLocaleString('en-US');
-const money = v => v == null ? '–' : '$' + number(v);
-const compact = v => v == null ? '–' : (v < 10000 ? number(v)
-  : v.toLocaleString('en-US', { notation: 'compact', maximumSignificantDigits: 3 }));
-const compactMoney = v => v == null ? '–' : '$' + compact(v);
-
-// Text always goes in as text, never as HTML: place names come from the dataset
-function el(tag, props = {}, ...children) {
-  const node = Object.assign(document.createElement(tag), props);
-  node.append(...children);
-  return node;
-}
-
 async function api(path, body) {
   let response;
   try {
@@ -35,59 +21,22 @@ function showError(id, message) {
   $(id).hidden = !message;
 }
 
-// columns: [heading, row => text, isText]
-function table(columns, rows) {
-  return el('table', {},
-    el('thead', {}, el('tr', {}, ...columns.map(([h, , text]) => {
-      const th = el('th', { scope: 'col' }, h);
-      if (text) th.className = 'text';
-      return th;
-    }))),
-    el('tbody', {}, ...rows.map(row => el('tr', {},
-      ...columns.map(([, get, text]) => el('td', { className: text ? 'text' : '' }, get(row)))))));
-}
-
-// ---------- tooltip ----------
-
-function withTip(node, value, lines) {
-  const show = (x, y) => {
-    $('tip').replaceChildren(el('b', {}, value), ...lines.map(line => el('div', {}, line)));
-    $('tip').hidden = false;
-    const box = $('tip').getBoundingClientRect();
-    $('tip').style.left = Math.max(8, Math.min(x + 14, innerWidth - box.width - 8)) + 'px';
-    $('tip').style.top = (y + 18 + box.height > innerHeight ? y - box.height - 10 : y + 18) + 'px';
-  };
-  const hide = () => { $('tip').hidden = true; };
-  node.tabIndex = 0;
-  node.setAttribute('role', 'img');
-  node.setAttribute('aria-label', [lines[0], value, ...lines.slice(1)].join(', '));
-  node.addEventListener('pointermove', e => show(e.clientX, e.clientY));
-  node.addEventListener('pointerleave', hide);
-  node.addEventListener('focus', () => {
-    if (!node.matches(':focus-visible')) return;
-    const box = node.getBoundingClientRect();
-    show(box.left + box.width / 2, box.bottom - 12);
-  });
-  node.addEventListener('blur', hide);
-  return node;
-}
-
-// items: [{ name, value, label, full, tip: [lines] }]
-function barChart(items) {
-  const max = Math.max(...items.map(i => i.value));
-  return items.map(item => {
-    const fill = el('div', { className: 'bar-fill' });
-    fill.style.setProperty('--share', item.value / max);
-    const row = el('div', { className: 'bar' }, el('span', {}, item.name),
-      el('div', { className: 'bar-area' }, fill, el('span', { className: 'bar-value' }, item.label)));
-    return withTip(row, item.full, [item.name, ...(item.tip || [])]);
-  });
+function tile(label, value, detail) {
+  return el('div', { className: 'card tile' }, el('span', {}, label), el('b', {}, value),
+    ...(detail ? [el('small', {}, detail)] : []));
 }
 
 // ---------- price estimate ----------
 
+const EXAMPLES = [
+  { name: 'New York City', state: 'New York', city: 'New York City', zip: '10025', bedrooms: 2, bathrooms: 1, sqft: 900 },
+  { name: 'Austin', state: 'Texas', city: 'Austin', zip: '78704', bedrooms: 2, bathrooms: 2, sqft: 1100 },
+  { name: 'Cleveland', state: 'Ohio', city: 'Cleveland', zip: '44109', bedrooms: 3, bathrooms: 1, sqft: 1200 },
+];
 // Ignore answers that arrive after the person has already changed the place
 let placeRequest = 0;
+let estimateRequest = 0;
+let lastEstimate = null;
 
 function resetSelect(select, text) {
   select.replaceChildren(el('option', { value: '' }, text));
@@ -136,6 +85,19 @@ async function loadZips() {
   }
 }
 
+async function useExample(example) {
+  $('state').value = example.state;
+  await loadCities();
+  $('city').value = example.city;
+  await loadZips();
+  if ($('zip').dataset.city !== example.city || $('zip').disabled) return;
+  if ([...$('zip').options].some(o => o.value === example.zip)) $('zip').value = example.zip;
+  for (const id of ['bedrooms', 'bathrooms', 'sqft']) $(id).value = example[id];
+  $('acre_lot').value = '';
+  showSquareMetres();
+  $('form').requestSubmit();
+}
+
 const FIELD_HELP = {
   state: 'Choose a state.',
   city: 'Choose a city from the list.',
@@ -170,22 +132,30 @@ async function submitEstimate(event) {
     bedrooms: +$('bedrooms').value, bathrooms: +$('bathrooms').value, sqft: +$('sqft').value,
     acre_lot: $('acre_lot').value === '' ? null : +$('acre_lot').value,
   };
-  const button = $('form').querySelector('button');
+  const request = ++estimateRequest;
+  const button = $('form').querySelector('.primary');
   button.disabled = true;
   button.textContent = 'Estimating…';
   $('result').classList.add('busy');
   try {
-    renderEstimate(home, await api('estimate', home));
+    const estimate = await api('estimate', home);
+    if (request === estimateRequest) {
+      lastEstimate = { home, ...estimate };
+      renderEstimate();
+    }
   } catch (e) {
-    showError('form-error', e.message);
+    if (request === estimateRequest) showError('form-error', e.message);
   } finally {
-    button.disabled = false;
-    button.textContent = 'Estimate price';
-    $('result').classList.remove('busy');
+    if (request === estimateRequest) {
+      button.disabled = false;
+      button.textContent = 'Estimate price';
+      $('result').classList.remove('busy');
+    }
   }
 }
 
-function renderEstimate(home, r) {
+function renderEstimate() {
+  const r = lastEstimate, home = r.home;
   $('result-empty').hidden = true;
   $('result-body').hidden = false;
   $('r-title').textContent = `${home.bedrooms} bed, ${home.bathrooms} bath, ${number(home.sqft)} sqft in ${home.city}, ${home.state} ${home.zip_code}`;
@@ -195,8 +165,13 @@ function renderEstimate(home, r) {
   $('r-dot').style.left = (r.high > r.low ? (r.mid - r.low) / (r.high - r.low) * 100 : 50) + '%';
   $('r-limited').hidden = !r.limited_data;
   $('r-limited').textContent = 'There are few homes in the data for this zip code, so this estimate is less reliable.';
-  $('r-payment').textContent = r.monthly_payment == null ? ''
-    : `About ${money(r.monthly_payment)} a month with 20% down, over 30 years at ${r.mortgage_rate}%. Taxes and insurance not included.`;
+  $('r-facts').replaceChildren(
+    ...(r.monthly_payment == null ? [] : [tile('Monthly payment', money(r.monthly_payment), `20% down, 30 years at ${r.mortgage_rate}%, before taxes and insurance`)]),
+    tile('Price per sqft', money(r.mid / home.sqft), `${money(r.mid / home.sqft / 0.092903)} per m²`),
+    tile('Homes learned from', number(r.homes_in_zip), `in zip code ${home.zip_code}`));
+  renderCurve();
+  $('r-curve-table').replaceChildren(table([['Size (sqft)', p => number(p.sqft)], ['Low', p => money(p.low)],
+    ['Estimate', p => money(p.mid)], ['High', p => money(p.high)]], r.curve));
   $('r-similar').replaceChildren(r.similar_homes.length
     ? table([
       ['Size', h => number(h.sqft) + ' sqft'], ['Beds', h => number(h.bedrooms)], ['Baths', h => number(h.bathrooms)],
@@ -205,90 +180,229 @@ function renderEstimate(home, r) {
     : el('p', { className: 'sub' }, 'No homes of a similar size in the data.'));
 }
 
+function renderCurve() {
+  if (!lastEstimate) return;
+  const { home, mid, curve } = lastEstimate;
+  lineChart($('r-curve'), curve.map(p => ({ x: p.sqft, y: p.mid, low: p.low, high: p.high })), {
+    formatX: v => number(v) + ' sqft', formatY: compactMoney, zero: true, mark: { x: home.sqft, y: mid },
+    label: 'Estimated price by home size',
+    tip: p => [compactMoney(p.y), number(p.x) + ' sqft', `Range ${compactMoney(p.low)} to ${compactMoney(p.high)}`],
+  });
+}
+
 // ---------- market dashboard ----------
 
+// Column and row of each state on the tile map
+const TILES = {
+  Alaska: ['AK', 0, 0], Maine: ['ME', 10, 0], Vermont: ['VT', 9, 1], 'New Hampshire': ['NH', 10, 1],
+  Washington: ['WA', 0, 2], Idaho: ['ID', 1, 2], Montana: ['MT', 2, 2], 'North Dakota': ['ND', 3, 2], Minnesota: ['MN', 4, 2],
+  Illinois: ['IL', 5, 2], Wisconsin: ['WI', 6, 2], Michigan: ['MI', 7, 2], 'New York': ['NY', 8, 2], 'Rhode Island': ['RI', 9, 2], Massachusetts: ['MA', 10, 2],
+  Oregon: ['OR', 0, 3], Nevada: ['NV', 1, 3], Wyoming: ['WY', 2, 3], 'South Dakota': ['SD', 3, 3], Iowa: ['IA', 4, 3],
+  Indiana: ['IN', 5, 3], Ohio: ['OH', 6, 3], Pennsylvania: ['PA', 7, 3], 'New Jersey': ['NJ', 8, 3], Connecticut: ['CT', 9, 3],
+  California: ['CA', 0, 4], Utah: ['UT', 1, 4], Colorado: ['CO', 2, 4], Nebraska: ['NE', 3, 4], Missouri: ['MO', 4, 4],
+  Kentucky: ['KY', 5, 4], 'West Virginia': ['WV', 6, 4], Virginia: ['VA', 7, 4], Maryland: ['MD', 8, 4], Delaware: ['DE', 9, 4],
+  Arizona: ['AZ', 1, 5], 'New Mexico': ['NM', 2, 5], Kansas: ['KS', 3, 5], Arkansas: ['AR', 4, 5], Tennessee: ['TN', 5, 5],
+  'North Carolina': ['NC', 6, 5], 'South Carolina': ['SC', 7, 5], 'District of Columbia': ['DC', 8, 5],
+  Oklahoma: ['OK', 3, 6], Louisiana: ['LA', 4, 6], Mississippi: ['MS', 5, 6], Alabama: ['AL', 6, 6], Georgia: ['GA', 7, 6],
+  Hawaii: ['HI', 0, 7], Texas: ['TX', 3, 7], Florida: ['FL', 8, 7],
+};
 const METRICS = {
-  avg_price: { title: 'Average listing price', short: compactMoney, full: money },
-  avg_price_per_sqft: { title: 'Average price per sqft', short: money, full: money },
-  est_monthly_payment: { title: 'Estimated monthly payment on an average-priced home', short: money, full: money },
+  median_price: { title: 'Median price', short: compactMoney, full: money },
+  avg_price_per_sqft: { title: 'Price per sqft', short: money, full: money },
+  est_monthly_payment: { title: 'Estimated monthly payment', short: money, full: money },
   total_listings: { title: 'Number of listings', short: compact, full: number },
 };
 // Same limits as gold_affordability.sql
 const TIERS = [['$', 'Under $1,000'], ['$$', '$1,000 to $1,999'], ['$$$', '$2,000 to $3,499'], ['$$$$', '$3,500 and over']];
-const TOP_STATES = 15;
+const SHADES = 5;
 let market = null;
-let allStates = false;
+let place = '';
 
-function renderStates() {
-  const key = $('state-metric').value;
-  const metric = METRICS[key];
-  const rows = market.states.filter(s => s[key] != null).sort((a, b) => b[key] - a[key]);
-  const shown = allStates ? rows : rows.slice(0, TOP_STATES);
-  $('states-title').textContent = metric.title + (allStates ? ', all states' : `, top ${TOP_STATES} states`);
-  $('states-chart').replaceChildren(...barChart(shown.map(s => ({
-    name: s.state, value: s[key], label: metric.short(s[key]), full: metric.full(s[key]),
-    tip: key === 'total_listings' ? [] : [number(s.total_listings) + ' listings'],
+function choosePlace(state) {
+  place = state;
+  $('place').value = state;
+  $('clear').hidden = !state;
+  hideTip();
+  renderPlace();
+  renderCities();
+}
+
+function renderKpis() {
+  const o = market.overview;
+  const us = {
+    median_price: o.national_median_price, avg_price: o.national_avg_price, avg_price_per_sqft: o.national_avg_price_per_sqft,
+    est_monthly_payment: o.est_monthly_payment, total_listings: o.total_listings,
+  };
+  const here = place ? market.states.find(s => s.state === place) : us;
+  const compare = key => {
+    if (!place || !here[key] || !us[key]) return '';
+    const change = Math.round((here[key] / us[key] - 1) * 100);
+    return change === 0 ? 'Same as the US' : `${Math.abs(change)}% ${change > 0 ? 'above' : 'below'} the US`;
+  };
+  $('kpis').replaceChildren(
+    tile('Median price', money(here.median_price), compare('median_price')),
+    tile('Average price', money(here.avg_price), compare('avg_price')),
+    tile('Price per sqft', money(here.avg_price_per_sqft), compare('avg_price_per_sqft')),
+    tile('Monthly payment', money(here.est_monthly_payment), compare('est_monthly_payment')),
+    tile('Listings', number(here.total_listings), place ? percent(here.total_listings / us.total_listings) + ' of the US' : ''),
+    tile('Mortgage rate', o.current_mortgage_rate == null ? '–' : o.current_mortgage_rate + '%', place ? 'National, 30 years' : ''));
+}
+
+function renderMap() {
+  const key = $('metric').value, metric = METRICS[key];
+  const states = market.states.filter(s => s[key] != null);
+  const sorted = states.filter(s => TILES[s.state]).map(s => s[key]).sort((a, b) => a - b);
+  // Five groups with about the same number of states in each
+  const limits = Array.from({ length: SHADES - 1 }, (_, i) => sorted[Math.floor(sorted.length * (i + 1) / SHADES)]);
+  const shade = value => 1 + limits.filter(limit => value >= limit).length;
+
+  $('map-title').textContent = metric.title + ' by state';
+  $('map').replaceChildren(...states.filter(s => TILES[s.state]).map(s => {
+    const [code, column, row] = TILES[s.state];
+    const button = el('button', { type: 'button', className: 'state' + (place && place !== s.state ? ' dim' : '') }, code);
+    button.style.cssText = `grid-area:${row + 1}/${column + 1};background:var(--seq-${shade(s[key])});color:var(--seq-${shade(s[key])}-ink)`;
+    button.setAttribute('aria-pressed', String(place === s.state));
+    button.dataset.state = s.state;
+    return withTip(button, metric.full(s[key]), [s.state, number(s.total_listings) + ' listings']);
+  }));
+  const names = [`Under ${metric.short(limits[0])}`,
+    ...limits.slice(1).map((limit, i) => `${metric.short(limits[i])} to ${metric.short(limit)}`), `${metric.short(limits.at(-1))} and over`];
+  $('map-legend').replaceChildren(el('ul', { className: 'legend' }, ...names.map((name, i) => {
+    const swatch = el('i');
+    swatch.style.background = `var(--seq-${i + 1})`;
+    return el('li', {}, swatch, name);
+  })));
+
+  // The top 15, plus the chosen state when it ranks lower
+  const ranked = [...states].sort((a, b) => b[key] - a[key]).map((s, i) => ({ ...s, rank: i + 1 }));
+  const shown = ranked.filter(s => s.rank <= 15 || s.state === place);
+  $('rank-title').textContent = 'Top 15: ' + metric.title.toLowerCase();
+  $('rank').replaceChildren(...barChart(shown.map(s => ({
+    name: s.state === 'District of Columbia' ? 'Washington, DC' : s.state, value: s[key], label: metric.short(s[key]), full: metric.full(s[key]),
+    tip: [`Number ${s.rank} of ${ranked.length}`], state: !place ? '' : s.state === place ? 'picked' : 'dim',
   }))));
-  $('states-more').textContent = allStates ? `Show top ${TOP_STATES}` : `Show all ${rows.length}`;
 }
 
-function renderTiers() {
-  const tiers = TIERS.map(([code, name]) => ({ name, states: market.states.filter(s => s.affordability_tier === code).length }))
-    .filter(t => t.states);
-  const total = tiers.reduce((sum, t) => sum + t.states, 0);
-  // Three shades are enough while no state is in the lowest tier
-  const shade = i => Math.min(i + 1 + (3 - Math.min(3, tiers.length)), 3);
-  const bar = el('div', { className: 'tiers' }, ...tiers.map((t, i) => {
-    const block = el('div', { className: 'tier' }, String(t.states));
-    block.style.cssText = `flex:${t.states};background:var(--tier-${shade(i)});color:var(--tier-${shade(i)}-ink)`;
-    return withTip(block, `${t.states} states and territories`, [t.name + ' a month', Math.round(t.states / total * 100) + '% of the total']);
-  }));
-  const legend = el('ul', { className: 'legend' }, ...tiers.map((t, i) => {
-    const key = el('i');
-    key.style.background = `var(--tier-${shade(i)})`;
-    return el('li', {}, key, t.name);
-  }));
-  $('tiers').replaceChildren(bar, legend);
-  $('tiers-table').replaceChildren(table([['Monthly payment', t => t.name, true], ['States', t => String(t.states)]], tiers));
-  $('tiers-note').textContent = `Principal and interest on each state's average price, with 20% down over 30 years at ${market.overview.current_mortgage_rate}%.`;
+// Totals for one dimension, for the chosen state or the whole country
+function mixOf(dimension) {
+  const totals = new Map();
+  for (const row of market.mix) {
+    if (row.dimension !== dimension || (place && row.state !== place)) continue;
+    totals.set(row.label, (totals.get(row.label) || 0) + row.total_listings);
+  }
+  return [...totals].map(([name, value]) => ({ name, value }));
 }
 
-function renderSegments() {
-  const known = market.segments.filter(s => s.bedroom_segment !== 'Unknown');
-  const unknown = market.segments.find(s => s.bedroom_segment === 'Unknown');
+function renderMix() {
+  // Colours belong to the category, so they stay the same when the place changes
+  const statusColors = { 'For sale': 'var(--cat-1)', Sold: 'var(--cat-2)', 'Ready to build': 'var(--cat-3)', Other: 'var(--cat-4)' };
+  const bedroomLabels = ['1 bedroom', '2 bedrooms', '3 bedrooms', '4 bedrooms', '5 or more'];
+  // Each label's order comes from the API, but a small state can lack some of them
+  const inOrder = (items, labels) => labels.map(name => items.find(i => i.name === name)).filter(Boolean);
+  const status = inOrder(mixOf('status'), Object.keys(statusColors));
+  const bedrooms = inOrder(mixOf('bedrooms'), bedroomLabels);
+  const prices = mixOf('price');
+  const total = items => items.reduce((sum, i) => sum + i.value, 0);
+
+  $('mix-title').textContent = `What is on the market in ${place || 'the US'}`;
+  $('status').replaceChildren(donutChart(status.map(i => ({ ...i, color: statusColors[i.name] })),
+    { center: compact(total(status)), caption: 'listings', unit: 'listings' }));
+  $('bedrooms-mix').replaceChildren(donutChart(bedrooms.map(i => ({ ...i, color: `var(--seq-${bedroomLabels.indexOf(i.name) + 1})` })),
+    { center: compact(total(bedrooms)), caption: 'homes', unit: 'homes' }));
+  $('prices').replaceChildren(...columnChart(prices));
+  const rows = [['Status', status], ['Bedrooms', bedrooms], ['Price', prices]]
+    .flatMap(([group, items]) => items.map(i => ({ group, ...i, share: i.value / total(items) })));
+  $('mix-table').replaceChildren(table([['Group', r => r.group, true], ['Category', r => r.name, true],
+    ['Listings', r => number(r.value)], ['Share', r => percent(r.share)]], rows));
+}
+
+function renderPlace() {
+  renderKpis();
+  renderMap();
+  renderMix();
+}
+
+function renderNational() {
+  const tiers = TIERS.map(([code, name], i) => ({
+    name, value: market.states.filter(s => s.affordability_tier === code).length, color: i === 0 ? 'var(--cat-3)' : `var(--warm-${i})`,
+  })).filter(t => t.value);
+  const total = tiers.reduce((sum, t) => sum + t.value, 0);
+  $('tiers').replaceChildren(donutChart(tiers, { center: String(total), caption: 'regions', unit: 'states and territories' }));
+  $('tiers-table').replaceChildren(table([['Monthly payment', t => t.name, true], ['States and territories', t => String(t.value)]], tiers));
+  $('tiers-note').textContent = `Monthly payments cover principal and interest on each state's average price, with 20% down over 30 years at ${market.overview.current_mortgage_rate}%.`;
+
+  const segments = market.segments.filter(s => s.bedroom_segment !== 'Unknown');
+  for (const [id, key, short, full] of [['segment-price', 'avg_price', compactMoney, money], ['segment-size', 'avg_sqft', number, number]]) {
+    $(id).className = 'short';
+    $(id).replaceChildren(...barChart(segments.map(s => ({ name: s.bedroom_segment, value: s[key], label: short(s[key]), full: full(s[key]) }))));
+  }
+  $('segments-table').replaceChildren(table([['Bedrooms', s => s.bedroom_segment, true], ['Average price', s => money(s.avg_price)],
+    ['Listings', s => number(s.total_listings)], ['Average size (sqft)', s => number(s.avg_sqft)]], segments));
+  $('states-table').replaceChildren(table([
+    ['State', s => s.state, true], ['Listings', s => number(s.total_listings)], ['Median price', s => money(s.median_price)],
+    ['Price per sqft', s => money(s.avg_price_per_sqft)], ['Monthly payment', s => money(s.est_monthly_payment)],
+  ], market.states));
+}
+
+function trendSeries(id) {
+  return market.trends.filter(t => t.series_id === id).map(t => {
+    const [year, month] = t.month.split('-').map(Number);
+    return { x: year + (month - 1) / 12, y: t.value, year,
+      name: new Date(year, month - 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) };
+  });
+}
+
+function renderTrends() {
+  const years = +$('period').value;
   const charts = [
-    ['Average price', 'avg_price', compactMoney, money],
-    ['Number of listings', 'total_listings', compact, number],
-    ['Average size (sqft)', 'avg_sqft', number, number],
+    ['trend-rate', 'MORTGAGE30US', '30-year mortgage rate', v => +v.toFixed(2) + '%'],
+    ['trend-index', 'CSUSHPINSA', 'Case-Shiller home price index', v => String(+v.toFixed(1))],
   ];
-  $('segments').replaceChildren(...charts.map(([title, key, short, full]) => el('div', { className: 'card' },
-    el('p', { className: 'chart-title' }, title),
-    ...barChart(known.map(s => ({ name: s.bedroom_segment, value: s[key], label: short(s[key]), full: full(s[key]) }))))));
-  $('segments-table').replaceChildren(table([
-    ['Bedrooms', s => s.bedroom_segment, true], ['Average price', s => money(s.avg_price)],
-    ['Listings', s => number(s.total_listings)], ['Average size (sqft)', s => number(s.avg_sqft)],
-  ], known));
-  $('segments-note').textContent = unknown
-    ? `${number(unknown.total_listings)} listings with no bedroom count, mostly land, are not shown here.` : '';
+  for (const [id, series, label, format] of charts) {
+    const all = trendSeries(series);
+    if (!all.length) continue;
+    const from = all.at(-1).x - years;
+    lineChart($(id), all.filter(p => p.x >= from), { label, formatX: v => String(Math.round(v)), formatY: format, zero: series === 'MORTGAGE30US', tip: p => [format(p.y), p.name] });
+  }
+  const yearly = new Map();
+  for (const [, series] of charts) {
+    for (const p of trendSeries(series)) {
+      if (!yearly.has(p.year)) yearly.set(p.year, { year: p.year, MORTGAGE30US: [], CSUSHPINSA: [] });
+      yearly.get(p.year)[series].push(p.y);
+    }
+  }
+  const average = (values, format) => values.length ? format(values.reduce((a, b) => a + b, 0) / values.length) : '–';
+  $('trend-table').replaceChildren(table([['Year', r => String(r.year), true],
+    ['Mortgage rate', r => average(r.MORTGAGE30US, charts[0][3])], ['Case-Shiller index', r => average(r.CSUSHPINSA, charts[1][3])]],
+  [...yearly.values()].sort((a, b) => b.year - a.year)));
 }
 
 let cityRequest = 0;
 
 async function renderCities() {
   const request = ++cityRequest;
-  const params = new URLSearchParams({ sort: $('city-sort').value });
-  if ($('city-state').value) params.set('state', $('city-state').value);
+  const sort = $('city-sort').value;
+  const params = new URLSearchParams({ sort, limit: 10 });
+  if (place) params.set('state', place);
+  $('cities-title').textContent = `Top cities in ${place || 'the US'}`;
   $('cities').classList.add('busy');
   try {
     const rows = await api('cities?' + params);
     if (request !== cityRequest) return;
+    const max = Math.max(...rows.map(r => r[sort]));
+    const bar = city => {
+      const node = el('span', { className: 'cell-bar' });
+      node.style.setProperty('--share', city[sort] / max);
+      return node;
+    };
     $('cities').replaceChildren(rows.length
       ? table([
-        ['City', c => c.city, true], ['State', c => c.state, true], ['Listings', c => number(c.total_listings)],
-        ['Median price', c => money(c.median_price)], ['Price per sqft', c => money(c.avg_price_per_sqft)],
-        ['Average size (sqft)', c => number(c.avg_sqft)],
+        ['City', c => c.city, true], ...(place ? [] : [['State', c => c.state, true]]),
+        [$('city-sort').selectedOptions[0].textContent, bar, true],
+        ['Listings', c => number(c.total_listings)], ['Median price', c => money(c.median_price)],
+        ['Price per sqft', c => money(c.avg_price_per_sqft)], ['Average size (sqft)', c => number(c.avg_sqft)],
       ], rows)
-      : el('p', { className: 'sub' }, 'No cities with enough listings in this state.'));
+      : el('p', { className: 'sub' }, 'No cities with enough listings here.'));
   } catch (e) {
     if (request === cityRequest) $('cities').replaceChildren(el('p', { className: 'error' }, e.message));
   } finally {
@@ -297,7 +411,10 @@ async function renderCities() {
 }
 
 async function loadMarket() {
-  if (market) return;
+  if (market) {
+    renderTrends();
+    return;
+  }
   showError('market-error');
   let data;
   try {
@@ -308,38 +425,103 @@ async function loadMarket() {
   }
   if (market) return;
   market = data;
-  const o = market.overview;
-  $('kpis').replaceChildren(...[
-    ['Median price', money(o.national_median_price)],
-    ['Average price', money(o.national_avg_price)],
-    ['Price per sqft', money(o.national_avg_price_per_sqft)],
-    ['Listings', number(o.total_listings)],
-    ['Mortgage rate', o.current_mortgage_rate == null ? '–' : o.current_mortgage_rate + '%'],
-    ['Case-Shiller index', o.current_case_shiller_index == null ? '–' : o.current_case_shiller_index.toFixed(1)],
-  ].map(([label, value]) => el('div', { className: 'card' }, el('span', {}, label), el('b', {}, value))));
-  $('states-table').replaceChildren(table([
-    ['State', s => s.state, true], ['Listings', s => number(s.total_listings)], ['Average price', s => money(s.avg_price)],
-    ['Price per sqft', s => money(s.avg_price_per_sqft)], ['Monthly payment', s => money(s.est_monthly_payment)],
-  ], market.states));
-  $('city-state').append(...market.states.map(s => el('option', { value: s.state }, s.state)));
+  $('place').append(...market.states.map(s => el('option', { value: s.state }, s.state)));
   $('market-body').hidden = false;
-  renderStates();
-  renderTiers();
-  renderSegments();
+  renderPlace();
+  renderNational();
+  renderTrends();
   renderCities();
+}
+
+// ---------- live ----------
+
+const LIVE_SECONDS = 5;
+const EVENT_KINDS = {
+  new: ['New', 'var(--cat-1)'], sold: ['Sold', 'var(--cat-2)'], removed: ['Removed', 'var(--field)'],
+  cut: ['Price cut', 'var(--cat-3)'], rise: ['Price rise', 'var(--cat-4)'],
+};
+let liveTimer;
+let liveData = null;
+
+function ago(seconds) {
+  if (seconds < 60) return seconds + ' s ago';
+  if (seconds < 3600) return Math.floor(seconds / 60) + ' min ago';
+  return Math.floor(seconds / 3600) + ' h ago';
+}
+
+function eventRow(e) {
+  const changed = e.event === 'price_change';
+  const [label, color] = EVENT_KINDS[changed ? (e.price < e.old_price ? 'cut' : 'rise') : e.event];
+  const kind = el('span', { className: 'kind' }, label);
+  kind.style.setProperty('--kind', color);
+  return el('li', {}, kind,
+    el('span', {}, `${e.city}, ${e.state}`, el('small', {}, `${e.bedrooms} bed, ${number(e.sqft)} sqft`)),
+    el('span', { className: 'right' }, money(e.price), el('small', {}, (changed ? `was ${money(e.old_price)}, ` : '') + ago(e.seconds_ago))));
+}
+
+function renderLive() {
+  const d = liveData;
+  const active = d.events.length > 0 && d.events[0].seconds_ago < 60;
+  $('live-dot').className = active ? 'on' : '';
+  $('live-status').textContent = active ? 'Live' : 'No changes in the last minute';
+  $('live-kpis').replaceChildren(
+    tile('All listings', number(d.total_listings), 'historical and live'),
+    tile('Live listings', number(d.live_listings)),
+    tile('For sale now', number(d.for_sale)), tile('Sold', number(d.sold)),
+    tile('Typical delay', d.typical_delay == null ? '–' : d.typical_delay + ' s', 'to reach the warehouse'));
+  $('live-events').replaceChildren(...(d.events.length ? d.events.map(eventRow)
+    : [el('li', {}, 'No changes yet. They appear here as they happen.')]));
+  // Leave a chart alone while someone is reading it
+  if (!$('live-activity').matches(':hover') && d.activity.some(a => a.changes)) {
+    lineChart($('live-activity'), d.activity.map(a => ({ x: a.minute, y: a.changes })), {
+      label: 'Changes per minute over the last 30 minutes', zero: true,
+      formatX: v => `${-v} min ago`, formatY: v => String(+v.toFixed(1)), tip: p => [p.y + ' changes', `${-p.x} min ago`],
+    });
+  }
+  if (!$('live-layers').matches(':hover') && d.live_listings) {
+    const first = !$('live-layers').childElementCount;
+    $('live-layers').replaceChildren(donutChart([
+      { name: 'Daily batch', value: d.from_batch, color: 'var(--cat-1)' },
+      { name: 'Live stream', value: d.from_speed, color: 'var(--cat-2)' },
+    ], { center: compact(d.live_listings), caption: 'live listings', unit: 'listings' }));
+    $('live-layers').classList.toggle('still', !first);
+  }
+  $('live-merge').textContent = d.last_merge
+    ? 'Last merged by the daily batch on ' + new Date(d.last_merge).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })
+    : 'The daily batch has not merged any live listings yet.';
+}
+
+async function refreshLive() {
+  clearTimeout(liveTimer);
+  if (location.hash !== '#live') return;
+  if (!document.hidden) {
+    try {
+      liveData = await api('live');
+      showError('live-error');
+      $('live-body').hidden = false;
+      if (location.hash === '#live') renderLive();
+    } catch (e) {
+      showError('live-error', e.message);
+      $('live-body').hidden = true;
+    }
+  }
+  clearTimeout(liveTimer);
+  liveTimer = setTimeout(refreshLive, LIVE_SECONDS * 1000);
 }
 
 // ---------- start ----------
 
 function showView() {
-  const name = location.hash === '#market' ? 'market' : 'estimate';
-  for (const view of ['estimate', 'market']) $('view-' + view).hidden = view !== name;
+  const name = ['market', 'live'].find(view => location.hash === '#' + view) || 'estimate';
+  for (const node of document.querySelectorAll('[data-view]')) node.hidden = node.dataset.view !== name;
   for (const link of document.querySelectorAll('nav a')) {
     if (link.hash === '#' + name) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
-  $('tip').hidden = true;
+  hideTip();
   if (name === 'market') loadMarket();
+  else if (name === 'live') refreshLive();
+  else renderCurve();
   scrollTo(0, 0);
 }
 
@@ -348,16 +530,46 @@ function showSquareMetres() {
   $('sqm').textContent = sqft > 0 ? `About ${number(sqft * 0.092903)} m²` : '';
 }
 
+function labelThemeButton() {
+  $('theme').textContent = document.documentElement.dataset.theme === 'dark' ? 'Light mode' : 'Dark mode';
+}
+
+$('theme').addEventListener('click', () => {
+  const theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = theme;
+  localStorage.setItem('theme', theme);
+  labelThemeButton();
+});
+$('examples').append(...EXAMPLES.map(example => {
+  const button = el('button', { type: 'button' }, example.name);
+  button.addEventListener('click', () => useExample(example));
+  return button;
+}));
 $('state').addEventListener('change', loadCities);
 $('city').addEventListener('input', loadZips);
 $('sqft').addEventListener('input', showSquareMetres);
 $('form').addEventListener('submit', submitEstimate);
-$('state-metric').addEventListener('change', renderStates);
-$('states-more').addEventListener('click', () => { allStates = !allStates; renderStates(); });
-$('city-state').addEventListener('change', renderCities);
+$('place').addEventListener('change', () => choosePlace($('place').value));
+$('clear').addEventListener('click', () => { choosePlace(''); $('place').focus(); });
+$('map').addEventListener('click', e => {
+  const state = e.target.dataset.state;
+  if (!state) return;
+  choosePlace(state === place ? '' : state);
+  // The map is redrawn, so put keyboard focus back on the same state
+  $('map').querySelector(`[data-state="${CSS.escape(state)}"]`).focus({ preventScroll: true });
+});
+$('metric').addEventListener('change', renderMap);
+$('period').addEventListener('change', renderTrends);
 $('city-sort').addEventListener('change', renderCities);
 addEventListener('hashchange', showView);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshLive(); });
+let resizeTimer;
+addEventListener('resize', () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => { renderCurve(); if (market) renderTrends(); if (liveData) renderLive(); }, 150);
+});
 
+labelThemeButton();
 showSquareMetres();
 showView();
 api('places')

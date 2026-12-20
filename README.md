@@ -36,6 +36,8 @@ The objective is to replicate a production-grade analytics architecture while ap
 | Processing Engine | dbt + DuckDB | Data transformations |
 | Data Warehouse | PostgreSQL | Analytical serving layer |
 | Orchestration | Apache Airflow | DAG scheduling & automation |
+| Change Data Capture | Debezium | Streams database changes to Kafka |
+| Stream Processing | Spark Structured Streaming | Real-time path |
 | Web App | FastAPI + JavaScript | Market dashboard and price estimates |
 | Price Prediction | scikit-learn | Home price estimates with a range |
 | Data Catalog | dbt Docs | Lineage & documentation |
@@ -163,6 +165,50 @@ variables for the ingestion scripts, passed to the Airflow services:
 
 ---
 
+# Real-Time Path (Lambda Architecture)
+
+The platform has a large history and also needs fresh data within seconds, so it
+uses two paths that meet in Gold:
+
+```text
+Batch, daily:  CSV + FRED -> Kafka -> Spark -> Bronze -> dbt --------------+
+                                                 ^                         |
+Speed, ~5 s:   source-db -> Debezium -> Kafka -> Spark Streaming -> speed -+-> Gold views -> Web App
+```
+
+- **source-db** is the PostgreSQL database of a fictional listing site. No public
+  live feed exists, so `simulator` changes it, using homes copied from the dataset.
+- **Debezium** captures every insert, update and delete into the topic
+  `live.public.listings`.
+- **stream** (Spark Structured Streaming) updates `speed_listings` every 5 seconds
+  and stores every change in `s3://bronze/cdc_listings` every 5 minutes.
+- **merge_live_data**, in the daily DAG, publishes the batch result and drops the
+  speed rows it covers. `gold_live_listings` and `gold_market_live` combine both
+  paths, keeping the newest version of each listing by its database change number.
+
+Both paths share one parsing function (`parse_changes`), so the rules are not
+written twice. Simulated listings never reach the other Gold tables or the price model.
+
+Make a change by hand and watch it on http://localhost:8000/#live:
+
+```bash
+docker-compose exec source-db psql -U listings -d listings -c "INSERT INTO listings (price, bedrooms, bathrooms, sqft, city, state, zip_code) VALUES (450000, 2, 2, 1100, 'Austin', 'Texas', '78704')"
+```
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `SIMULATOR_SECONDS` | `2` | Average time between simulated changes |
+| `SPEED_TRIGGER_SECONDS` | `5` | How often the live tables are updated |
+| `BRONZE_TRIGGER_SECONDS` | `300` | How often changes are stored in the data lake |
+
+`docker-compose stop simulator` pauses the activity. Tests:
+
+```bash
+docker-compose exec airflow-scheduler python -m unittest discover -s /opt/airflow/ingestion/tests
+```
+
+---
+
 # Price Prediction Model
 
 Training uses the `gold_homes` table, so run the pipeline (or `dbt run`) first.
@@ -197,6 +243,7 @@ docker-compose run --rm --no-deps web python -m pytest -p no:cacheprovider tests
 |---|---|
 | Web App | http://localhost:8000 |
 | Airflow UI | http://localhost:8080 |
+| Debezium API | http://localhost:8083/connectors/listings/status |
 | MinIO UI | http://localhost:9002 |
 | dbt Docs | http://localhost:8081 |
 

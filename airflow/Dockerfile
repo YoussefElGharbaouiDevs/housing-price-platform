@@ -20,3 +20,6 @@ USER airflow
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt \
     && ln -s /opt/spark-jars/*.jar "$(python -c 'import pyspark, os; print(os.path.dirname(pyspark.__file__))')/jars/"
+
+# Created here so the volume mounted on it belongs to the airflow user
+RUN mkdir -p /opt/airflow/checkpoints

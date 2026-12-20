@@ -26,6 +26,7 @@ SELECT
     s.state,
     COUNT(*) AS total_listings,
     ROUND(AVG(s.price), 2) AS avg_price,
+    ROUND(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY s.price), 2) AS median_price,
     COALESCE(ROUND(AVG(s.price / NULLIF(s.sqft, 0)), 2), 0) AS avg_price_per_sqft,
     MAX(s.price) AS max_price,
     MIN(s.price) AS min_price,

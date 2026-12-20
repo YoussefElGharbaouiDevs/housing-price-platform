@@ -42,6 +42,9 @@ services:
       ZOOKEEPER_TICK_TIME: 2000
     ports:
       - "2181:2181"
+    volumes:
+      - zookeeper_data:/var/lib/zookeeper/data
+      - zookeeper_log:/var/lib/zookeeper/log
     healthcheck:
       test: [ "CMD", "nc", "-z", "localhost", "2181" ]
       interval: 10s
@@ -62,6 +65,8 @@ services:
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
       KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+    volumes:
+      - kafka_data:/var/lib/kafka/data
     healthcheck:
       test: [ "CMD", "kafka-broker-api-versions", "--bootstrap-server", "localhost:9092" ]
       interval: 10s
@@ -94,7 +99,8 @@ services:
       POSTGRES_PASSWORD: airflow
       POSTGRES_MULTIPLE_DATABASES: datawarehouse
     volumes:
-      - ./postgres_data:/var/lib/postgresql/data
+      # A Docker volume: on a Windows folder, writes can be interrupted and crash Postgres
+      - postgres_data:/var/lib/postgresql/data
       - ./postgres-init:/docker-entrypoint-initdb.d
     ports:
       - "5432:5432"
@@ -171,6 +177,96 @@ services:
       airflow-init:
         condition: service_completed_successfully
 
+  # ---------- Speed path: source-db -> Debezium -> Kafka -> Spark Streaming ----------
+
+  # Operational database whose changes are captured (change data capture)
+  source-db:
+    image: postgres:15
+    command: postgres -c wal_level=logical
+    environment:
+      POSTGRES_DB: listings
+      POSTGRES_USER: ${SOURCE_DB_USER:-listings}
+      POSTGRES_PASSWORD: ${SOURCE_DB_PASSWORD:-listings}
+    volumes:
+      - source_db_data:/var/lib/postgresql/data
+      - ./source-db:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # Over TCP: the server only listens there once the init script has finished
+      test: [ "CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d listings" ]
+      interval: 5s
+      retries: 10
+    restart: on-failure
+
+  # Adds, reprices and sells homes in source-db. SIMULATOR_SECONDS sets the pace.
+  simulator:
+    <<: *airflow-common
+    command: python /opt/airflow/ingestion/simulate_listings.py
+    restart: on-failure
+    environment:
+      <<: *airflow-common-env
+      SOURCE_DB_USER: ${SOURCE_DB_USER:-listings}
+      SOURCE_DB_PASSWORD: ${SOURCE_DB_PASSWORD:-listings}
+      SIMULATOR_SECONDS: ${SIMULATOR_SECONDS:-2}
+    depends_on:
+      source-db:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+  debezium:
+    image: quay.io/debezium/connect:2.7
+    restart: on-failure
+    environment:
+      BOOTSTRAP_SERVERS: kafka:29092
+      GROUP_ID: debezium
+      CONFIG_STORAGE_TOPIC: debezium_configs
+      OFFSET_STORAGE_TOPIC: debezium_offsets
+      STATUS_STORAGE_TOPIC: debezium_status
+      HEAP_OPTS: -Xms256m -Xmx512m
+      # Lets the connector file refer to ${env:...} instead of holding the password
+      CONNECT_CONFIG_PROVIDERS: env
+      CONNECT_CONFIG_PROVIDERS_ENV_CLASS: org.apache.kafka.common.config.provider.EnvVarConfigProvider
+      SOURCE_DB_USER: ${SOURCE_DB_USER:-listings}
+      SOURCE_DB_PASSWORD: ${SOURCE_DB_PASSWORD:-listings}
+    ports:
+      - "127.0.0.1:8083:8083"
+    depends_on:
+      kafka:
+        condition: service_healthy
+      source-db:
+        condition: service_healthy
+    healthcheck:
+      test: [ "CMD", "curl", "-sf", "http://localhost:8083/connectors" ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  # Creates or updates the connector, then exits
+  debezium-init:
+    image: quay.io/debezium/connect:2.7
+    entrypoint: [ "curl", "-sSf", "--retry", "5", "--retry-connrefused", "-X", "PUT",
+                  "-H", "Content-Type: application/json", "-d", "@/config/listings-connector.json",
+                  "http://debezium:8083/connectors/listings/config" ]
+    volumes:
+      - ./debezium:/config:ro
+    depends_on:
+      debezium:
+        condition: service_healthy
+
+  stream:
+    <<: *airflow-common
+    command: python /opt/airflow/ingestion/stream_listings.py
+    restart: on-failure
+    environment:
+      <<: *airflow-common-env
+      SPARK_MASTER: local[2]
+      SPARK_DRIVER_MEMORY: 768m
+      SPEED_TRIGGER_SECONDS: ${SPEED_TRIGGER_SECONDS:-5}
+      BRONZE_TRIGGER_SECONDS: ${BRONZE_TRIGGER_SECONDS:-300}
+    volumes:
+      - ./ingestion:/opt/airflow/ingestion:ro
+      - stream_checkpoints:/opt/airflow/checkpoints
+
   # Not started by "up". Train with: docker compose run --rm ml
   ml:
     build: ./ml
@@ -209,3 +305,12 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+
+volumes:
+  postgres_data:
+  # Kafka, Debezium and the stream must remember the same position, so these belong together
+  zookeeper_data:
+  zookeeper_log:
+  kafka_data:
+  source_db_data:
+  stream_checkpoints:

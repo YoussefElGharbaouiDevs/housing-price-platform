@@ -18,7 +18,7 @@ class FakeModel:
     def predict(self, homes):
         assert homes.loc[0, 'zip_code'] == '78704'
         return pd.DataFrame([{'low': 395443.2, 'mid': 671696.4, 'high': 972087.1,
-                              'homes_in_zip': self.homes_in_zip, 'homes_in_city': 1321}])
+                              'homes_in_zip': self.homes_in_zip, 'homes_in_city': 1321}] * len(homes))
 
 
 @pytest.fixture
@@ -58,6 +58,35 @@ def test_estimate(client):
     # 80% of 672,000 over 30 years at 6%
     assert body['monthly_payment'] == pytest.approx(3223, abs=1)
     assert len(body['similar_homes']) == 1
+    sizes = [point['sqft'] for point in body['curve']]
+    assert (sizes[0], sizes[-1]) == (550, 2200) and sizes == sorted(sizes)
+
+
+def test_live_combines_both_paths(client, monkeypatch):
+    def fake_query(sql, params=()):
+        if 'serving_merges' in sql:
+            return [{'total_listings': 110, 'live_listings': 10, 'for_sale': 8, 'sold': 2, 'last_merge': None}]
+        if 'GROUP BY layer' in sql:
+            return [{'layer': 'speed', 'listings': 10}]
+        return [{'seconds': None}] if 'PERCENTILE_CONT' in sql else []
+    monkeypatch.setattr(web, 'query', fake_query)
+    body = client.get('/api/live').json()
+    assert (body['total_listings'], body['from_batch'], body['from_speed']) == (110, 0, 10)
+    assert body['typical_delay'] is None and body['events'] == []
+
+
+def test_price_curve_stays_within_supported_sizes(client):
+    for sqft in (200, 15000):
+        sizes = [p['sqft'] for p in client.post('/api/estimate', json={**HOME, 'sqft': sqft}).json()['curve']]
+        assert min(sizes) >= 200 and max(sizes) <= 15000
+
+
+def test_dashboard_adds_the_national_monthly_payment(monkeypatch):
+    overview = {'national_avg_price': 100000.0, 'current_mortgage_rate': 6.0}
+    monkeypatch.setattr(web, 'query', lambda sql, params=(): [dict(overview)])
+    data = web.load_dashboard()
+    assert data['overview']['est_monthly_payment'] == 480
+    assert {'states', 'segments', 'mix', 'trends'} <= data.keys()
 
 
 def test_estimate_flags_limited_data(client, monkeypatch):

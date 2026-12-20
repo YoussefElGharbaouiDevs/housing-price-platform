@@ -5,6 +5,7 @@ import threading
 import time
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import psycopg2
 import psycopg2.extras
@@ -70,16 +71,25 @@ def load_dashboard():
     overview = query('SELECT * FROM gold_market_overview')
     if not overview:
         raise HTTPException(503, 'Market data is empty. Run the pipeline first.')
+    overview = overview[0]
+    price, rate = overview['national_avg_price'], overview['current_mortgage_rate']
+    overview['est_monthly_payment'] = None if rate is None else round(monthly_payment(price, rate))
     return {
-        'overview': overview[0],
+        'overview': overview,
         'states': query(
-            """SELECT p.state, p.total_listings, p.avg_price, p.avg_price_per_sqft,
+            """SELECT p.state, p.total_listings, p.avg_price, p.median_price, p.avg_price_per_sqft,
                       a.est_monthly_payment, a.affordability_tier
                FROM gold_price_stats p LEFT JOIN gold_affordability a USING (state)
                WHERE p.total_listings >= %s ORDER BY p.state""", (MIN_STATE_LISTINGS,)),
         'segments': query(
             """SELECT bedroom_segment, total_listings, avg_price, avg_sqft
                FROM gold_property_segments ORDER BY segment_sort_order"""),
+        'mix': query(
+            """SELECT state, dimension, label, total_listings
+               FROM gold_market_mix ORDER BY dimension, sort_order, state"""),
+        'trends': query(
+            """SELECT series_id, month, indicator_value AS value
+               FROM gold_economic_trends ORDER BY series_id, month"""),
     }
 
 
@@ -128,6 +138,37 @@ def health():
 @app.get('/api/dashboard')
 def dashboard():
     return dashboard_cache.get()
+
+
+@app.get('/api/live')
+def live():
+    """Historical listings plus the live ones, and what has just changed."""
+    totals = query(
+        """SELECT SUM(total_listings)::bigint AS total_listings, SUM(live_listings)::bigint AS live_listings,
+                  SUM(live_for_sale)::bigint AS for_sale, SUM(live_sold)::bigint AS sold,
+                  (SELECT MAX(merged_at) FROM serving_merges) AS last_merge
+           FROM gold_market_live""")[0]
+    layers = {r['layer']: r['listings'] for r in query(
+        'SELECT layer, COUNT(*) AS listings FROM gold_live_listings GROUP BY layer')}
+    delay = query(
+        """SELECT PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM processed_at - changed_at)) AS seconds
+           FROM speed_events WHERE changed_at > now() - interval '5 minutes'""")[0]['seconds']
+    return {
+        **totals,
+        'from_batch': layers.get('batch', 0), 'from_speed': layers.get('speed', 0),
+        'typical_delay': None if delay is None else round(float(delay), 1),
+        # Full minutes only, so the last point is not a partial count
+        'activity': query(
+            """SELECT -m AS minute, COUNT(e.lsn) AS changes
+               FROM generate_series(1, 30) m LEFT JOIN speed_events e
+                 ON e.changed_at >= date_trunc('minute', now()) - m * interval '1 minute'
+                AND e.changed_at < date_trunc('minute', now()) - (m - 1) * interval '1 minute'
+               GROUP BY m ORDER BY m DESC"""),
+        'events': query(
+            """SELECT event, price, old_price, bedrooms, sqft, city, state,
+                      GREATEST(0, EXTRACT(EPOCH FROM now() - changed_at))::int AS seconds_ago
+               FROM speed_events ORDER BY changed_at DESC, lsn DESC LIMIT 12"""),
+    }
 
 
 @app.get('/api/cities')
@@ -180,7 +221,12 @@ def estimate(home: Home):
     known = places_cache.get().get(home.state, {}).get(home.city, {})
     if home.zip_code not in known:
         raise HTTPException(404, f'No homes known in {home.city}, {home.state} {home.zip_code}')
-    p = model_store.get().predict(pd.DataFrame([home.model_dump()])).iloc[0]
+    # The home itself, then the same home at other sizes to draw the price curve
+    sizes = np.linspace(max(200, home.sqft * 0.5), min(15000, home.sqft * 2), 13).round()
+    homes = pd.DataFrame([home.model_dump()] * (1 + len(sizes)))
+    homes['sqft'] = [home.sqft, *sizes]
+    predictions = model_store.get().predict(homes)
+    p = predictions.iloc[0]
     low, mid, high = (int(round(float(p[k]), -3)) for k in ('low', 'mid', 'high'))
     rate = dashboard_cache.get()['overview'].get('current_mortgage_rate')
     similar = query(
@@ -196,6 +242,8 @@ def estimate(home: Home):
         'mortgage_rate': rate,
         'monthly_payment': None if rate is None else round(monthly_payment(mid, rate)),
         'similar_homes': similar,
+        'curve': [{'sqft': int(size), **{k: round(float(row[k])) for k in ('low', 'mid', 'high')}}
+                  for size, (_, row) in zip(sizes, predictions.iloc[1:].iterrows())],
     }
 
 

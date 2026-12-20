@@ -99,3 +99,44 @@ models:
       - name: sqft
         tests:
           - not_null
+
+  - name: gold_market_mix
+    description: "Listings per state by status, price band and bedrooms."
+    columns:
+      - name: dimension
+        tests:
+          - accepted_values:
+              values: ['status', 'price', 'bedrooms']
+      - name: label
+        tests:
+          - not_null
+
+  - name: gold_economic_trends
+    description: "Monthly average of each FRED indicator."
+    columns:
+      - name: month
+        tests:
+          - not_null
+      - name: indicator_value
+        tests:
+          - not_null
+
+  - name: live_listings_batch
+    description: "Newest version of each live listing, as known by the daily batch."
+    columns:
+      - name: listing_id
+        tests:
+          - not_null
+          - unique
+      - name: lsn
+        description: "Change number from the source database"
+        tests:
+          - not_null
+
+  - name: market_base_batch
+    description: "Historical listings and total price per state, which live listings are added to."
+    columns:
+      - name: state
+        tests:
+          - not_null
+          - unique

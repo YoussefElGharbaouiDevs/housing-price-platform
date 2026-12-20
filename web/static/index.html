@@ -4,24 +4,60 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Housing Price Platform</title>
-  <link rel="icon" href="data:,">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230d2b4e'/%3E%3Cpath d='M6 16 16 7l10 9v9H6z' fill='%23fff'/%3E%3Crect x='14' y='18' width='5' height='7' fill='%23f47230'/%3E%3C/svg%3E">
+  <script>
+    // Set before the page is drawn, so it never flashes the wrong theme
+    document.documentElement.dataset.theme = localStorage.getItem('theme')
+      || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  </script>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header>
-    <h1>Housing Price Platform</h1>
-    <nav aria-label="Main">
-      <a href="#estimate">Price estimate</a>
-      <a href="#market">US market</a>
-    </nav>
-  </header>
+  <div class="hero-band">
+    <header>
+      <h1>
+        <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><path d="M4 16 16 5l12 11v12H4z" fill="#fff"/><rect x="13" y="19" width="6" height="9" fill="#f47230"/></svg>
+        Housing Price Platform
+      </h1>
+      <nav aria-label="Main">
+        <a href="#estimate">Price estimate</a>
+        <a href="#market">US market</a>
+        <a href="#live">Live</a>
+      </nav>
+      <button type="button" id="theme"></button>
+    </header>
+
+    <div class="hero-text">
+      <div data-view="estimate">
+        <h2>What would your next home cost?</h2>
+        <p>Pick a place, describe the home, and get a price estimate learned from 1.2 million US homes.</p>
+      </div>
+      <div data-view="market" hidden>
+        <h2>The US housing market, state by state</h2>
+        <p>Click a state on the map to see its prices, listings and cities.</p>
+      </div>
+      <div data-view="live" hidden>
+        <h2>The market as it changes</h2>
+        <p>New homes, price changes and sales, a few seconds after they happen.</p>
+      </div>
+    </div>
+
+    <svg class="skyline" viewBox="0 0 620 170" aria-hidden="true">
+      <g fill="#1d4a7c"><path d="M20 170V70h46v100zM96 170V38h40v132zM196 170V58h54v112zM330 170V28h44v142zM430 170V64h50v106zM540 170V48h44v122z"/></g>
+      <g fill="#2c6bab"><path d="M0 170v-56l36-30 36 30v56zM130 170v-66l42-34 42 34v66zM262 170v-52l34-28 34 28v52zM372 170v-70l40-33 40 33v70zM486 170v-54l36-30 36 30v54zM580 170V96h40v74z"/></g>
+      <g fill="#ffd27a"><path d="M14 124h14v14H14zM44 124h14v14H44zM148 112h16v16h-16zM180 112h16v16h-16zM276 126h13v13h-13zM303 126h13v13h-13zM388 108h15v15h-15zM420 108h15v15h-15zM501 126h14v14h-14zM529 126h14v14h-14zM106 52h8v10h-8zM120 74h8v10h-8zM340 44h9v11h-9zM356 64h9v11h-9zM206 70h9v10h-9zM228 70h9v10h-9zM442 78h9v10h-9zM550 62h9v11h-9zM566 84h9v11h-9zM592 110h10v12h-10z"/></g>
+      <g fill="#f47230"><path d="M29 146h14v24H29zM165 138h15v32h-15zM289 146h14v24h-14zM405 136h15v34h-15zM515 146h14v24h-14z"/></g>
+    </svg>
+  </div>
 
   <main>
-    <section id="view-estimate">
-      <h2>What would a home cost?</h2>
-      <p class="sub">Choose a place and describe the home to get an estimated price.</p>
+    <section data-view="estimate">
       <div class="split">
         <form id="form" class="card" novalidate>
+          <div>
+            <p class="label">Try an example</p>
+            <div class="examples" id="examples"></div>
+          </div>
           <label>State
             <select id="state" required><option value="">Choose a state</option></select>
           </label>
@@ -43,24 +79,38 @@
               <small>Leave empty for a flat</small></label>
           </div>
           <p id="form-error" class="error" role="alert" hidden></p>
-          <button type="submit">Estimate price</button>
+          <button type="submit" class="primary">Estimate price</button>
         </form>
 
-        <div id="result" class="card" aria-live="polite">
-          <p class="sub" id="result-empty">Your estimate will appear here.</p>
+        <div id="result" aria-live="polite">
+          <div id="result-empty" class="card empty">
+            <svg viewBox="0 0 120 90" width="150" aria-hidden="true"><path d="M14 44 60 8l46 36v42H14z" fill="var(--wash)"/><path d="M4 48 60 4l56 44" fill="none" stroke="var(--series)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><rect x="50" y="54" width="20" height="32" rx="2" fill="var(--accent)"/><rect x="26" y="52" width="14" height="14" rx="2" fill="var(--surface)"/><rect x="80" y="52" width="14" height="14" rx="2" fill="var(--surface)"/></svg>
+            <p><b>Your estimate will appear here</b></p>
+            <p class="sub">Fill in the form, or start with an example.</p>
+          </div>
           <div id="result-body" hidden>
-            <p class="label" id="r-title"></p>
-            <p class="hero" id="r-mid"></p>
-            <div class="range" aria-hidden="true"><div class="range-track"></div><div class="range-dot" id="r-dot"></div></div>
-            <div class="range-ends">
-              <span><b id="r-low"></b><br><small>Low</small></span>
-              <span class="right"><b id="r-high"></b><br><small>High</small></span>
+            <div class="card price-card">
+              <p id="r-title"></p>
+              <p class="price" id="r-mid"></p>
+              <div class="range" aria-hidden="true"><div class="range-dot" id="r-dot"></div></div>
+              <div class="range-ends">
+                <span><b id="r-low"></b><br>Low</span>
+                <span class="right"><b id="r-high"></b><br>High</span>
+              </div>
+              <p>In testing, about 8 in 10 homes were priced within their range.</p>
             </div>
-            <p class="sub">In testing, about 8 in 10 homes were priced within their range.</p>
-            <p id="r-limited" class="warn" hidden></p>
-            <p id="r-payment"></p>
-            <h3>Similar homes in this zip code</h3>
-            <div id="r-similar" class="scroll"></div>
+            <p id="r-limited" class="card warn" hidden></p>
+            <div class="facts" id="r-facts"></div>
+            <div class="card">
+              <h4>How size changes the price</h4>
+              <p class="sub">Same place, bedrooms and bathrooms. The shaded area is the low to high range.</p>
+              <div id="r-curve"></div>
+              <details><summary>View as a table</summary><div id="r-curve-table" class="scroll"></div></details>
+            </div>
+            <div class="card">
+              <h4>Similar homes in this zip code</h4>
+              <div id="r-similar" class="scroll"></div>
+            </div>
           </div>
         </div>
       </div>
@@ -68,52 +118,53 @@
         separate flats from houses, or include a home's age or condition. Use them as a guide, not a valuation.</p>
     </section>
 
-    <section id="view-market" hidden>
-      <h2>US housing market</h2>
-      <p class="sub">Listing prices from around 2021 and 2022, with the latest mortgage rate.</p>
-      <p id="market-error" class="error" role="alert" hidden></p>
+    <section data-view="market" hidden>
+      <p id="market-error" class="card error" role="alert" hidden></p>
       <div id="market-body" hidden>
-        <div id="kpis" class="kpis"></div>
-
-        <div class="section-head">
-          <h3>By state</h3>
-          <label>Show
-            <select id="state-metric">
-              <option value="avg_price">Average price</option>
-              <option value="avg_price_per_sqft">Average price per sqft</option>
+        <div class="filters card">
+          <label>Place <select id="place"><option value="">All of the US</option></select></label>
+          <label>Colour the map by
+            <select id="metric">
+              <option value="median_price">Median price</option>
+              <option value="avg_price_per_sqft">Price per sqft</option>
               <option value="est_monthly_payment">Estimated monthly payment</option>
               <option value="total_listings">Number of listings</option>
             </select>
           </label>
-        </div>
-        <div class="card">
-          <p class="chart-title" id="states-title"></p>
-          <div id="states-chart"></div>
-          <button type="button" class="link" id="states-more"></button>
-          <details><summary>View all states as a table</summary><div id="states-table" class="scroll"></div></details>
+          <button type="button" id="clear" hidden>Back to all of the US</button>
         </div>
 
-        <h3>Affordability</h3>
-        <div class="card">
-          <p class="chart-title">States and territories by estimated monthly payment</p>
-          <div id="tiers"></div>
-          <details><summary>View as a table</summary><div id="tiers-table"></div></details>
-          <p class="sub" id="tiers-note"></p>
+        <div id="kpis" class="kpis"></div>
+
+        <div class="grid">
+          <div class="card wide">
+            <h4 id="map-title"></h4>
+            <div id="map"></div>
+            <div id="map-legend"></div>
+          </div>
+          <div class="card">
+            <h4 id="rank-title"></h4>
+            <div id="rank"></div>
+            <details><summary>View all states as a table</summary><div id="states-table" class="scroll tall"></div></details>
+          </div>
         </div>
 
-        <h3>By number of bedrooms</h3>
-        <div class="three" id="segments"></div>
-        <details><summary>View as a table</summary><div id="segments-table" class="scroll"></div></details>
-        <p class="note" id="segments-note"></p>
+        <h3 id="mix-title"></h3>
+        <div class="thirds">
+          <div class="card"><h4>Listing status</h4><div id="status"></div></div>
+          <div class="card"><h4>Bedrooms</h4><div id="bedrooms-mix"></div></div>
+          <div class="card"><h4>Asking prices</h4><div id="prices"></div></div>
+        </div>
+        <details><summary>View as a table</summary><div id="mix-table" class="scroll"></div></details>
+        <p class="note">Listings with no bedroom count, mostly land, are left out of the bedrooms chart.</p>
 
         <div class="section-head">
-          <h3>Cities</h3>
-          <label>State <select id="city-state"><option value="">All states</option></select></label>
-          <label>Top 20 by
+          <h3 id="cities-title"></h3>
+          <label>Rank by
             <select id="city-sort">
               <option value="total_listings">Number of listings</option>
               <option value="median_price">Median price</option>
-              <option value="avg_price_per_sqft">Average price per sqft</option>
+              <option value="avg_price_per_sqft">Price per sqft</option>
               <option value="avg_sqft">Average size</option>
             </select>
           </label>
@@ -122,10 +173,54 @@
           <div id="cities" class="scroll"></div>
           <p class="sub">Cities with at least 50 listings.</p>
         </div>
+
+        <h3>Across the country</h3>
+        <div class="thirds">
+          <div class="card"><h4>Monthly payment by state</h4><div id="tiers"></div></div>
+          <div class="card"><h4>Average price by bedrooms</h4><div id="segment-price"></div></div>
+          <div class="card"><h4>Average size by bedrooms (sqft)</h4><div id="segment-size"></div></div>
+        </div>
+        <details><summary>View as a table</summary><div class="thirds"><div id="tiers-table"></div><div id="segments-table" class="scroll"></div></div></details>
+        <p class="note" id="tiers-note"></p>
+
+        <div class="section-head">
+          <h3>Mortgage rates and home prices over time</h3>
+          <label>Period
+            <select id="period"><option value="5">Last 5 years</option><option value="20" selected>Last 20 years</option><option value="100">All years</option></select>
+          </label>
+        </div>
+        <div class="halves">
+          <div class="card"><h4>30-year mortgage rate</h4><div id="trend-rate"></div></div>
+          <div class="card"><h4>Case-Shiller home price index</h4><p class="sub">January 2000 = 100</p><div id="trend-index"></div></div>
+        </div>
+        <details><summary>View yearly averages as a table</summary><div id="trend-table" class="scroll tall"></div></details>
+        <p class="note">Rates and the price index come from FRED and are up to date. Listing prices are from around 2021 and 2022.</p>
+      </div>
+    </section>
+    <section data-view="live" hidden>
+      <p id="live-error" class="card error" role="alert" hidden></p>
+      <div id="live-body" hidden>
+        <p class="card status-line"><i id="live-dot"></i><b id="live-status"></b>
+          <span>Simulated activity, using homes copied from the real dataset.</span></p>
+        <div id="live-kpis" class="kpis"></div>
+        <div class="grid">
+          <div class="card">
+            <h4>Latest changes</h4>
+            <ul id="live-events" class="events"></ul>
+          </div>
+          <div class="stack">
+            <div class="card"><h4>Changes per minute</h4><div id="live-activity"></div></div>
+            <div class="card"><h4>Where the live listings come from</h4><div id="live-layers"></div>
+              <p class="sub" id="live-merge"></p></div>
+          </div>
+        </div>
+        <p class="note">Each listing is counted once, using its newest version from the daily batch or the live stream.
+          Simulated listings are not used in the US market page or to train the price model.</p>
       </div>
     </section>
   </main>
   <div id="tip" role="tooltip" hidden></div>
+  <script src="charts.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

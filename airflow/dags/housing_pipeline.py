@@ -56,7 +56,14 @@ with DAG(
         bash_command='python /opt/airflow/dags/gx_validate.py'
     )
 
-    # 6. Governance: dbt docs
+    # 6. Serving: merge the batch and speed paths
+    # Publishes the checked batch data and drops the live rows it now covers
+    merge_live = BashOperator(
+        task_id='merge_live_data',
+        bash_command='python /opt/airflow/ingestion/merge_live.py'
+    )
+
+    # 7. Governance: dbt docs
     # Generates data catalog and lineage documentation
     dbt_docs = BashOperator(
         task_id='dbt_docs_generate',
@@ -64,4 +71,4 @@ with DAG(
     )
 
     # Define DAG dependencies
-    run_producer >> run_consumer >> dbt_run >> dbt_test >> gx_validate >> dbt_docs
+    run_producer >> run_consumer >> dbt_run >> dbt_test >> gx_validate >> merge_live >> dbt_docs

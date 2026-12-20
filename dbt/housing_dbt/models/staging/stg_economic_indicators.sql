@@ -13,3 +13,5 @@ FROM raw_data
 WHERE date IS NOT NULL
   AND value IS NOT NULL
   AND value != '.'
+-- Every load fetches the full history, so keep the latest version of each value
+QUALIFY ROW_NUMBER() OVER (PARTITION BY series_id, date ORDER BY realtime_start DESC) = 1
