@@ -2,6 +2,8 @@ import os
 from datetime import datetime, timezone
 
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 from pyspark.sql import functions as F
 
 from spark_common import FRED_SCHEMA, LISTING_SCHEMA, TOPIC_NAME, get_spark
@@ -9,7 +11,10 @@ from spark_common import FRED_SCHEMA, LISTING_SCHEMA, TOPIC_NAME, get_spark
 
 def fetch_fred_data(series_id, api_key):
     url = f"https://api.stlouisfed.org/fred/series/observations?series_id={series_id}&api_key={api_key}&file_type=json"
-    response = requests.get(url)
+    # Name lookups from inside Docker sometimes fail for a moment, so try again for up to a minute or so
+    with requests.Session() as session:
+        session.mount('https://', HTTPAdapter(max_retries=Retry(total=7, backoff_factor=0.5)))
+        response = session.get(url, timeout=30)
     if response.status_code == 200:
         data = response.json()
         return data.get('observations', [])

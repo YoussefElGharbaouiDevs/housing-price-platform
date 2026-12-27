@@ -144,6 +144,8 @@ services:
     <<: *airflow-common
     command: scheduler
     restart: on-failure
+    # Docker's own DNS sometimes fails to find the FRED website
+    dns: [1.1.1.1, 8.8.8.8]
     depends_on:
       airflow-init:
         condition: service_completed_successfully
